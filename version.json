@@ -1,5 +1,5 @@
 {
-  "version": "1.6.1",
+  "version": "1.7.0",
   "url": "https://github.com/singlentity/kernel/releases/latest",
-  "notes": "Исправлены твики, которые могли снижать FPS, и точка восстановления"
+  "notes": "Проверка FPS и новый интерфейс"
 }
