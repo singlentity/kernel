@@ -2,6 +2,8 @@ package main
 
 import (
 	"os"
+	"syscall"
+	"unsafe"
 	"strings"
 	"os/exec"
 	"path/filepath"
@@ -239,11 +241,16 @@ func apiSetWallpaper(path string) Result {
 	if _, err := os.Stat(path); err != nil {
 		return errR("Файл обоев не найден: " + path)
 	}
-	reg("add", `HKCU\Control Panel\Desktop`, "/v", "Wallpaper", "/t", "REG_SZ", "/d", path, "/f")
 	reg("add", `HKCU\Control Panel\Desktop`, "/v", "WallpaperStyle", "/t", "REG_SZ", "/d", "10", "/f") // заполнение
-	run("RUNDLL32.EXE", "user32.dll,UpdatePerUserSystemParameters", "1", "True")
+	reg("add", `HKCU\Control Panel\Desktop`, "/v", "TileWallpaper", "/t", "REG_SZ", "/d", "0", "/f")
+	// SystemParametersInfo применяет обои сразу (rundll32 UpdatePerUserSystemParameters часто не срабатывает)
+	p, _ := syscall.UTF16PtrFromString(path)
+	r, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("SystemParametersInfoW").Call(0x14 /*SPI_SETDESKWALLPAPER*/, 0, uintptr(unsafe.Pointer(p)), 3 /*SPIF_UPDATEINIFILE|SPIF_SENDCHANGE*/)
+	if r == 0 {
+		return errR("Windows не дала сменить обои.")
+	}
 	logLine("OK", "Обои установлены: "+path)
-	return okR("Обои установлены.")
+	return okR("Обои установлены: " + filepath.Base(path) + ".")
 }
 
 // Инфо по закреплению в Пуске (Windows 11 блокирует скриптовое закрепление)

@@ -266,6 +266,25 @@ func initTweaks() {
 			revert:      powerRevert,
 			isApplied:   func() bool { return activePowerScheme() == kernelScheme },
 		},
+		{ID: "powermode", Group: "Производительность и FPS", Name: "Режим питания Windows «Максимальная производительность»",
+			Desc: "Отдельно от схемы питания: ползунок в Параметры → Система → Питание. На ноутбуке от сети это заметный прирост — процессор и видеокарта получают больше мощности (ноутбук будет громче и теплее). На настольном ПК эффект небольшой.",
+			apply: func() {
+				if cur, ok := overlayScheme(); ok {
+					origSave("overlay", cur)
+				}
+				if !setOverlay(overlayBestPerf) {
+					panic("Windows не дала сменить режим питания")
+				}
+			},
+			revert: func() {
+				back := overlayBalanced
+				if v, ok := origTake("overlay"); ok && v != "" {
+					back = v
+				}
+				setOverlay(back)
+			},
+			isApplied: func() bool { v, ok := overlayScheme(); return ok && v == overlayBestPerf },
+		},
 		{ID: "flipmodel", Group: "Производительность и FPS", Name: "Оптимизация игр в окне и без рамки",
 			Desc:        "Штатная функция Windows 11: старые DirectX 10/11 игры в оконном и «полноэкранном без рамки» режиме выводят кадры напрямую, как в полноэкранном. Ниже задержка ввода, работает G-Sync/FreeSync. Действует со следующего запуска игры.",
 			Recommended: true,
@@ -504,25 +523,56 @@ func findTweak(id string) *Tweak {
 func apiApplyTweaks(ids []string) Result {
 	ensureTweaks()
 	rpErr := createRestorePoint()
+	var list []*Tweak
 	for _, id := range ids {
 		if t := findTweak(id); t != nil {
 			safe(t.Name, t.apply)
+			list = append(list, t)
 		}
 	}
-	return Result{true, "Настройки применены и сохранятся навсегда." + restoreNote(rpErr)}
+	return Result{true, "Настройки применены и сохранятся навсегда." + failedNote(list) + restoreNote(rpErr)}
 }
 func apiApplyAll() Result {
 	ensureTweaks()
 	logLine("INFO", "=== Автонастройка: старт ===")
 	rpErr := createRestorePoint()
+	var list []*Tweak
 	for i := range tweakDefs {
 		if tweakDefs[i].Recommended {
 			safe(tweakDefs[i].Name, tweakDefs[i].apply)
+			list = append(list, &tweakDefs[i])
 		}
 	}
 	safe("Очистка временных файлов", func() { cleanTemp() })
 	logLine("OK", "=== Автонастройка завершена ===")
-	return Result{true, "Система настроена. Все изменения постоянные и записаны в Журнал." + restoreNote(rpErr)}
+	return Result{true, "Система настроена. Все изменения постоянные и записаны в Журнал." + failedNote(list) + restoreNote(rpErr)}
+}
+
+// Проверяем, что твик действительно встал (а не просто «выполнился без паники»)
+func failedNote(list []*Tweak) string {
+	var bad []string
+	for _, t := range list {
+		if t.isApplied != nil && !t.isApplied() {
+			bad = append(bad, "«"+t.Name+"»")
+			logLine("WARN", "Не применилось: "+t.Name)
+		}
+	}
+	if len(bad) == 0 {
+		return ""
+	}
+	return " Не применилось: " + strings.Join(bad, ", ") + " — Windows не дала изменить настройку (подробности в «Журнале»)."
+}
+// Откат отдельных пунктов (снятый переключатель у применённого твика)
+func apiRevertTweaks(ids []string) Result {
+	ensureTweaks()
+	n := 0
+	for _, id := range ids {
+		if t := findTweak(id); t != nil && t.revert != nil && t.isApplied() {
+			safe("Откат: "+t.Name, t.revert)
+			n++
+		}
+	}
+	return Result{true, fmt.Sprintf("Откачено пунктов: %d.", n)}
 }
 func apiRevertAll() bool {
 	ensureTweaks()
@@ -620,7 +670,7 @@ func cleanDefs() []CleanItem {
 		{ID: "shadercache", Name: "Кэш шейдеров видеокарты", Desc: "Кэш DirectX/NVIDIA/AMD. Пересоберётся в играх — иногда убирает фризы компиляции шейдеров.", On: true, paths: []string{la + `\D3DSCache`, la + `\NVIDIA\DXCache`, la + `\NVIDIA\GLCache`, la + `\AMD\DxCache`}},
 		{ID: "crashdumps", Name: "Отчёты об ошибках и дампы", Desc: "Дампы памяти после сбоев и очереди отчётов — весят много, не нужны.", On: true, paths: []string{la + `\CrashDumps`, win + `\Minidump`, pd + `\Microsoft\Windows\WER\ReportQueue`, pd + `\Microsoft\Windows\WER\ReportArchive`}},
 		{ID: "delivery", Name: "Кэш раздачи обновлений", Desc: "Файлы, которые Windows раздаёт другим ПК в сети.", On: true, paths: []string{win + `\SoftwareDistribution\DeliveryOptimization`}},
-		{ID: "prefetch", Name: "Prefetch", Desc: "Файлы предзагрузки, Windows пересоздаст их.", On: true, paths: []string{win + `\Prefetch`}},
+		{ID: "prefetch", Name: "Prefetch", Desc: "Файлы, по которым Windows ускоряет запуск программ. Удаление ничего не ускоряет — наоборот, первые запуски станут медленнее. Освобождает лишь десятки МБ.", paths: []string{win + `\Prefetch`}},
 		{ID: "logs", Name: "Журналы системы", Desc: "Старые лог-файлы Windows.", On: true, paths: []string{win + `\Logs`, pd + `\Microsoft\Windows\WER\Temp`}},
 		{ID: "recycle", Name: "Корзина", Desc: "Удалённые файлы на всех дисках.", paths: []string{}},
 	}
@@ -647,7 +697,7 @@ func apiCleanScan() []map[string]interface{} {
 	return res
 }
 func cleanTemp() {
-	for _, p := range []string{os.Getenv("TEMP"), os.Getenv("WINDIR") + `\Temp`, os.Getenv("WINDIR") + `\Prefetch`} {
+	for _, p := range []string{os.Getenv("TEMP"), os.Getenv("WINDIR") + `\Temp`} {
 		clearDir(p)
 	}
 }
@@ -660,12 +710,13 @@ func clearDir(path string) {
 		os.RemoveAll(filepath.Join(path, e.Name()))
 	}
 }
-func apiClean(ids []string) bool {
+func apiClean(ids []string) Result {
 	defs := map[string]CleanItem{}
 	for _, c := range cleanDefs() {
 		defs[c.ID] = c
 	}
 	logLine("INFO", "=== Очистка ===")
+	var total int64
 	for _, id := range ids {
 		c, ok := defs[id]
 		if !ok {
@@ -675,14 +726,24 @@ func apiClean(ids []string) bool {
 			safe("Очистка корзины", func() { ps(`Clear-RecycleBin -Force -ErrorAction SilentlyContinue`) })
 			continue
 		}
-		var before int64
+		var before, after int64
 		for _, p := range c.paths {
 			before += dirSize(p)
 			clearDir(p)
+			after += dirSize(p)
 		}
-		logLine("OK", fmt.Sprintf("%s — освобождено %s", c.Name, fmtBytes(before)))
+		freed := before - after
+		if freed < 0 {
+			freed = 0
+		}
+		total += freed
+		msg := fmt.Sprintf("%s — освобождено %s", c.Name, fmtBytes(freed))
+		if after > 0 {
+			msg += fmt.Sprintf(", осталось %s (файлы заняты программами)", fmtBytes(after))
+		}
+		logLine("OK", msg)
 	}
-	return true
+	return Result{true, "Освобождено " + fmtBytes(total) + ". Занятые программами файлы пропущены — подробности в «Журнале»."}
 }
 func fmtBytes(b int64) string {
 	switch {
@@ -1025,21 +1086,25 @@ try{
 	msg := fmt.Sprintf("Из Windows Update установлено драйверов: %d из %d.", r.Done, r.Total)
 	return map[string]interface{}{"ok": r.Ok, "msg": msg, "reboot": r.Reboot}
 }
-func apiBackupDrivers() bool {
-	safe("Резервная копия драйверов", func() {
-		dst := filepath.Join(kernDir, "DriverBackup")
-		os.MkdirAll(dst, 0755)
-		run("dism.exe", "/online", "/export-driver", "/destination:"+dst)
-		logLine("OK", "Драйверы сохранены в "+dst)
-	})
-	return true
+func apiBackupDrivers() Result {
+	dst := filepath.Join(kernDir, "DriverBackup")
+	os.MkdirAll(dst, 0755)
+	if out, err := run("dism.exe", "/online", "/export-driver", "/destination:"+dst); err != nil {
+		logLine("ERR", "Резервная копия драйверов: "+strings.TrimSpace(out))
+		return errR("DISM не смог сохранить драйверы. Подробности — в «Журнале».")
+	}
+	return okR("Копия драйверов сохранена в " + dst)
 }
 
 /* ============ Авто-очистка ============ */
+func autoCleanOn() bool {
+	_, err := run("schtasks.exe", "/query", "/tn", "KERNEL-AutoClean")
+	return err == nil
+}
+func apiAutoCleanStatus() bool { return autoCleanOn() }
 func apiToggleAutoClean() bool {
 	exe, _ := os.Executable()
-	task := psLine(`(Get-ScheduledTask -TaskName 'KERNEL-AutoClean' -ErrorAction SilentlyContinue).TaskName`)
-	if task != "" {
+	if autoCleanOn() {
 		run("schtasks", "/delete", "/tn", "KERNEL-AutoClean", "/f")
 		logLine("INFO", "Авто-очистка выключена")
 	} else {
@@ -1047,7 +1112,7 @@ func apiToggleAutoClean() bool {
 			"/sc", "weekly", "/d", "SUN", "/st", "12:00", "/rl", "highest", "/f")
 		logLine("OK", "Авто-очистка включена (раз в неделю)")
 	}
-	return true
+	return autoCleanOn()
 }
 
 /* ============ Журнал API ============ */
