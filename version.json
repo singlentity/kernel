@@ -1,5 +1,5 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "url": "https://github.com/singlentity/kernel/releases/latest",
-  "notes": "Проверка FPS и новый интерфейс"
+  "notes": "Автозагрузка, удаление OneDrive, пустой Пуск и новый дизайн"
 }
