@@ -260,14 +260,14 @@ func ensureTweaks() { tweakOnce.Do(initTweaks) }
 func initTweaks() {
 	tweakDefs = []Tweak{
 		{ID: "power", Group: "Производительность и FPS", Name: "Схема питания «Максимальная производительность»",
-			Desc:        "Ядра процессора не «засыпают» и не сбрасывают частоту между кадрами — меньше микрозадержек и ровнее 1% low. Средний FPS на настольном ПК растёт мало (0–3%). На ноутбуке не рекомендуется: греет и быстро сажает батарею. На Ryzen 7900X3D/7950X3D/9900X3D/9950X3D лучше не включать: драйвер AMD держит игру на ядрах с 3D-кэшем только в «Сбалансированной» схеме, и в части игр FPS может снизиться.",
+			Desc:        "Ядра процессора не «засыпают» и не сбрасывают частоту между кадрами. Меньше микрозадержек и ровнее 1% low. Средний FPS на настольном ПК растёт мало (0–3%). На ноутбуке не рекомендуется: греет и быстро сажает батарею. На Ryzen 7900X3D/7950X3D/9900X3D/9950X3D лучше не включать: драйвер AMD держит игру на ядрах с 3D-кэшем только в «Сбалансированной» схеме, и в части игр FPS может снизиться.",
 			Recommended: !hasBattery() && !isDualCcdX3D(),
 			apply:       powerApply,
 			revert:      powerRevert,
 			isApplied:   func() bool { return activePowerScheme() == kernelScheme },
 		},
 		{ID: "powermode", Group: "Производительность и FPS", Name: "Режим питания Windows «Максимальная производительность»",
-			Desc: "Отдельно от схемы питания: ползунок в Параметры → Система → Питание. На ноутбуке от сети это заметный прирост — процессор и видеокарта получают больше мощности (ноутбук будет громче и теплее). На настольном ПК эффект небольшой.",
+			Desc: "Отдельно от схемы питания: ползунок в Параметры → Система → Питание. На ноутбуке от сети это заметный прирост. Процессор и видеокарта получают больше мощности (ноутбук будет громче и теплее). На настольном ПК эффект небольшой.",
 			apply: func() {
 				if cur, ok := overlayScheme(); ok {
 					origSave("overlay", cur)
@@ -300,13 +300,13 @@ func initTweaks() {
 			isApplied:   func() bool { return dxGlobalHas("VRROptimizeEnable=1") },
 		},
 		{ID: "throttle", Group: "Производительность и FPS", Name: "Отключить энергосбережение фоновых программ",
-			Desc: "Windows урезает частоту процессора для свёрнутых программ (EcoQoS). Если во время игры в фоне идёт стрим (OBS), Discord или запись — они перестанут подтормаживать и не будут «дёргать» игру. Без фоновых программ эффекта нет. На Intel 12–14 поколения может навредить: фоновые задачи перестают уходить на E-ядра и занимают P-ядра игры. На ноутбуке чуть сильнее тратится батарея.", Reboot: true,
+			Desc: "Windows урезает частоту процессора для свёрнутых программ (EcoQoS). Если во время игры в фоне идёт стрим (OBS), Discord или запись, они перестанут подтормаживать и не будут «дёргать» игру. Без фоновых программ эффекта нет. На Intel 12–14 поколения может навредить: фоновые задачи перестают уходить на E-ядра и занимают P-ядра игры. На ноутбуке чуть сильнее тратится батарея.", Reboot: true,
 			apply:     func() { regDword("HKLM", `SYSTEM\CurrentControlSet\Control\Power\PowerThrottling`, "PowerThrottlingOff", 1) },
 			revert:    func() { regDel("HKLM", `SYSTEM\CurrentControlSet\Control\Power\PowerThrottling`, "PowerThrottlingOff") },
 			isApplied: func() bool { return dwordIs("HKLM", `SYSTEM\CurrentControlSet\Control\Power\PowerThrottling`, "PowerThrottlingOff", 1) },
 		},
 		{ID: "gamedvr", Group: "Производительность и FPS", Name: "Отключить запись игр (Game DVR)",
-			Desc:        "Выключает фоновую запись Xbox Game Bar. Если запись «последних 30 секунд» была включена, она постоянно кодирует видео и отнимает несколько процентов FPS. Если не была — прироста не будет, но и вреда нет.",
+			Desc:        "Выключает фоновую запись Xbox Game Bar. Если запись «последних 30 секунд» была включена, она постоянно кодирует видео и отнимает несколько процентов FPS. Если не была, прироста не будет, но и вреда нет.",
 			Recommended: true,
 			apply: func() {
 				regDword("HKCU", `System\GameConfigStore`, "GameDVR_Enabled", 0)
@@ -323,13 +323,13 @@ func initTweaks() {
 			isApplied: func() bool { return dwordIs("HKCU", `System\GameConfigStore`, "GameDVR_Enabled", 0) },
 		},
 		{ID: "hags", Group: "Производительность и FPS", Name: "Аппаратное ускорение планирования GPU (HAGS)",
-			Desc: "Видеокарта сама планирует свою очередь кадров. Обязательно для генерации кадров DLSS (RTX 40/50) — без HAGS она не включится. На старых видеокартах и драйверах иногда даёт фризы, поэтому по умолчанию не трогаем.", Recommended: false, Reboot: true,
+			Desc: "Видеокарта сама планирует свою очередь кадров. Обязательно для генерации кадров DLSS (RTX 40/50). Без HAGS она не включится. На старых видеокартах и драйверах иногда даёт фризы, поэтому по умолчанию не трогаем.", Recommended: false, Reboot: true,
 			apply:     func() { regDwordBackup("HKLM", `SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, "HwSchMode", 2) },
 			revert:    func() { regDwordRestore("HKLM", `SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, "HwSchMode") }, // HAGS часто включён Windows по умолчанию — не выключаем его, если включали не мы
 			isApplied: func() bool { return dwordIs("HKLM", `SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, "HwSchMode", 2) },
 		},
 		{ID: "gamemode", Group: "Производительность и FPS", Name: "Игровой режим Windows",
-			Desc: "Windows отдаёт приоритет активной игре и не ставит обновления во время игры. В Windows 10/11 он включён по умолчанию — твик просто гарантирует, что его никто не выключил.", Recommended: true,
+			Desc: "Windows отдаёт приоритет активной игре и не ставит обновления во время игры. В Windows 10/11 он включён по умолчанию. Твик просто гарантирует, что его никто не выключил.", Recommended: true,
 			apply: func() {
 				regDword("HKCU", `SOFTWARE\Microsoft\GameBar`, "AllowAutoGameMode", 1)
 				regDword("HKCU", `SOFTWARE\Microsoft\GameBar`, "AutoGameModeEnabled", 1)
@@ -372,7 +372,7 @@ func initTweaks() {
 			isApplied: func() bool { return serviceStart("DiagTrack") == 4 },
 		},
 		{ID: "sysmain", Group: "Фоновые процессы", Name: "Отключить SysMain (Superfetch)",
-			Desc: "Служба заранее подгружает в память часто используемые программы. На SSD выигрыш от неё мал, но вместе с ней отключается и сжатие памяти — при нехватке ОЗУ (8–16 ГБ) станет хуже. Имеет смысл только при 32 ГБ и больше.",
+			Desc: "Служба заранее подгружает в память часто используемые программы. На SSD выигрыш от неё мал, но вместе с ней отключается и сжатие памяти. При нехватке ОЗУ (8–16 ГБ) станет хуже. Имеет смысл только при 32 ГБ и больше.",
 			apply: func() {
 				run("sc.exe", "stop", "SysMain")
 				run("sc.exe", "config", "SysMain", "start=", "disabled")
@@ -400,7 +400,7 @@ func initTweaks() {
 			isApplied: func() bool { return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager`, "SystemPaneSuggestionsEnabled", 0) },
 		},
 		{ID: "mouseaccel", Group: "Производительность и FPS", Name: "Отключить акселерацию мыши",
-			Desc: "Убирает «улучшение точности указателя». На FPS не влияет, но прицел становится предсказуемым — движение мыши 1:1, проще набить мышечную память.", Recommended: true,
+			Desc: "Убирает «улучшение точности указателя». На FPS не влияет, но прицел становится предсказуемым. Движение мыши 1:1, проще набить мышечную память.", Recommended: true,
 			apply: func() {
 				m := `Control Panel\Mouse`
 				reg("add", `HKCU\`+m, "/v", "MouseSpeed", "/t", "REG_SZ", "/d", "0", "/f")
@@ -416,7 +416,7 @@ func initTweaks() {
 			isApplied: func() bool { v, _ := regReadString("HKCU", `Control Panel\Mouse`, "MouseSpeed"); return v == "0" },
 		},
 		{ID: "visualfx", Group: "Интерфейс", Name: "Режим «максимум производительности» для эффектов",
-			Desc: "Отключает анимации, тени и прозрачность окон. Заметно только на слабых ПК со встроенной графикой — на FPS в играх не влияет. Вступает в силу после выхода из системы.",
+			Desc: "Отключает анимации, тени и прозрачность окон. Заметно только на слабых ПК со встроенной графикой. На FPS в играх не влияет. Вступает в силу после выхода из системы.",
 			apply: func() {
 				regDword("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects`, "VisualFXSetting", 2)
 				reg("add", `HKCU\Control Panel\Desktop`, "/v", "UserPreferencesMask", "/t", "REG_BINARY", "/d", "9012038010000000", "/f")
@@ -443,7 +443,7 @@ func initTweaks() {
 			isApplied: func() bool { v, _ := regReadString("HKCU", `Control Panel\Desktop`, "MenuShowDelay"); return v == "0" },
 		},
 		{ID: "nagle", Group: "Производительность и FPS", Name: "Отключить задержку TCP-подтверждений (Nagle)",
-			Desc: "Помогает только старым онлайн-играм на TCP (WoW, Lineage, часть MMO): меньше рывков при задержках сети. Современные шутеры (CS2, Valorant, Fortnite, Apex) работают по UDP — на них не влияет. Нужна перезагрузка.", Reboot: true,
+			Desc: "Помогает только старым онлайн-играм на TCP (WoW, Lineage, часть MMO): меньше рывков при задержках сети. Современные шутеры (CS2, Valorant, Fortnite, Apex) работают по UDP. На них не влияет. Нужна перезагрузка.", Reboot: true,
 			apply: func() {
 				ps(`$base='HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces'
 Get-ChildItem $base | ForEach-Object {
@@ -466,14 +466,14 @@ Get-ChildItem $base | ForEach-Object { Remove-ItemProperty -Path $_.PSPath -Name
 			},
 		},
 		{ID: "vbs", Group: "Производительность и FPS", Name: "Отключить VBS (виртуализация безопасности)",
-			Desc: "Самый заметный твик для игр: в части игр +5–10% FPS и ровнее 1% low. Microsoft сама советует его геймерам. Взамен — слабее защита ядра.", Reboot: true, VBS: true,
-			Details: "VBS (Virtualization-Based Security) — функция защиты Windows, которая запускает часть ядра системы в отдельной виртуальной машине. Она защищает от вредоносных драйверов и кражи паролей, но постоянно работающий гипервизор добавляет задержку при работе с памятью и процессором.\n\nЧто даст отключение:\n• ниже задержка памяти (обычно на 3–7 нс в AIDA64);\n• прирост FPS в части игр, сильнее всего — в 1% low (меньше просадок);\n• чуть меньше нагрузки на систему в фоне.\n\nЧем вы жертвуете:\n• защитой ядра от вредоносных драйверов и некоторых видов атак;\n• перестанут работать WSL2, Hyper-V, Windows Sandbox и Android-эмуляторы на базе Hyper-V.\n\nИзменения вступают в силу после перезагрузки и полностью откатываются кнопкой «Вернуть как было».",
+			Desc: "Самый заметный твик для игр: в части игр +5–10% FPS и ровнее 1% low. Microsoft сама советует его геймерам. Взамен. Слабее защита ядра.", Reboot: true, VBS: true,
+			Details: "VBS (Virtualization-Based Security) это функция защиты Windows, которая запускает часть ядра системы в отдельной виртуальной машине. Она защищает от вредоносных драйверов и кражи паролей, но постоянно работающий гипервизор добавляет задержку при работе с памятью и процессором.\n\nЧто даст отключение:\n• ниже задержка памяти (обычно на 3–7 нс в AIDA64);\n• прирост FPS в части игр, сильнее всего. В 1% low (меньше просадок);\n• чуть меньше нагрузки на систему в фоне.\n\nЧем вы жертвуете:\n• защитой ядра от вредоносных драйверов и некоторых видов атак;\n• перестанут работать WSL2, Hyper-V, Windows Sandbox и Android-эмуляторы на базе Hyper-V.\n\nИзменения вступают в силу после перезагрузки и полностью откатываются кнопкой «Вернуть как было».",
 			apply:     vbsApply,
 			revert:    vbsRevert,
 			isApplied: vbsTweakApplied,
 		},
 		{ID: "reserved", Group: "Место на диске", Name: "Освободить ~7 ГБ «зарезервированного хранилища»",
-			Desc: "Windows держит около 7 ГБ диска «про запас» под обновления. Отключаем — место возвращается. На скорость не влияет. Если сейчас ставится обновление, место освободится после его завершения.",
+			Desc: "Windows держит около 7 ГБ диска «про запас» под обновления. Отключаем. Место возвращается. На скорость не влияет. Если сейчас ставится обновление, место освободится после его завершения.",
 			apply: func() {
 				run("DISM.exe", "/Online", "/Set-ReservedStorageState", "/State:Disabled", "/NoRestart")
 				regDword("HKLM", `SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager`, "ShippedWithReserves", 0)
@@ -485,7 +485,7 @@ Get-ChildItem $base | ForEach-Object { Remove-ItemProperty -Path $_.PSPath -Name
 			isApplied: func() bool { return dwordIs("HKLM", `SOFTWARE\Microsoft\Windows\CurrentVersion\ReserveManager`, "ShippedWithReserves", 0) },
 		},
 		{ID: "hibernate", Group: "Место на диске", Name: "Отключить гибернацию",
-			Desc: "Удаляет файл hiberfil.sys (обычно 40% от объёма ОЗУ). Вместе с ним отключается «Быстрый запуск» — включение с нуля станет на пару секунд дольше, зато каждый запуск «чистый». Сон работает как раньше.",
+			Desc: "Удаляет файл hiberfil.sys (обычно 40% от объёма ОЗУ). Вместе с ним отключается «Быстрый запуск». Включение с нуля станет на пару секунд дольше, зато каждый запуск «чистый». Сон работает как раньше.",
 			apply:     func() { run("powercfg.exe", "/h", "off") },
 			revert:    func() { run("powercfg.exe", "/h", "on") },
 			isApplied: func() bool { _, err := os.Stat(os.Getenv("SystemDrive") + `\hiberfil.sys`); return err != nil },
@@ -560,7 +560,7 @@ func failedNote(list []*Tweak) string {
 	if len(bad) == 0 {
 		return ""
 	}
-	return " Не применилось: " + strings.Join(bad, ", ") + " — Windows не дала изменить настройку (подробности в «Журнале»)."
+	return " Не применилось: " + strings.Join(bad, ", ") + ". Windows не дала изменить настройку (подробности в «Журнале»)."
 }
 // Откат отдельных пунктов (снятый переключатель у применённого твика)
 func apiRevertTweaks(ids []string) Result {
@@ -611,6 +611,12 @@ func createRestorePoint() error {
 		return nil
 	}
 	logLine("INFO", "Создаю точку восстановления системы…")
+	// Без службы «Теневое копирование тома» Windows не создаёт точки. Если её отключили
+	// (другой оптимизатор или вручную), возвращаем стандартный для Windows ручной запуск.
+	if serviceStart("VSS") == 4 {
+		regDword("HKLM", `SYSTEM\CurrentControlSet\Services\VSS`, "Start", 3)
+		logLine("INFO", "Служба «Теневое копирование тома» была отключена. Вернул ручной запуск, как в Windows по умолчанию, иначе точка восстановления не создаётся")
+	}
 	out := psLine(`$ErrorActionPreference='Stop'
 $k='HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
 $old=(Get-ItemProperty $k -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
@@ -663,14 +669,14 @@ func cleanDefs() []CleanItem {
 	la := os.Getenv("LOCALAPPDATA")
 	pd := os.Getenv("ProgramData")
 	return []CleanItem{
-		{ID: "temp", Name: "Временные файлы", Desc: "Папки TEMP пользователя и Windows — главный источник мусора.", On: true, paths: []string{tmp, win + `\Temp`}},
+		{ID: "temp", Name: "Временные файлы", Desc: "Папки TEMP пользователя и Windows. Главный источник мусора.", On: true, paths: []string{tmp, win + `\Temp`}},
 		{ID: "update", Name: "Кэш Windows Update", Desc: "Скачанные установщики обновлений, которые уже применены.", On: true, paths: []string{win + `\SoftwareDistribution\Download`}},
-		{ID: "thumbs", Name: "Кэш эскизов и иконок", Desc: "Миниатюры и значки — пересоздадутся сами.", On: true, paths: []string{la + `\Microsoft\Windows\Explorer`}},
+		{ID: "thumbs", Name: "Кэш эскизов и иконок", Desc: "Миниатюры и значки. Пересоздадутся сами.", On: true, paths: []string{la + `\Microsoft\Windows\Explorer`}},
 		{ID: "inetcache", Name: "Кэш интернета Windows", Desc: "Временные файлы встроенных веб-компонентов.", On: true, paths: []string{la + `\Microsoft\Windows\INetCache`}},
-		{ID: "shadercache", Name: "Кэш шейдеров видеокарты", Desc: "Кэш DirectX/NVIDIA/AMD. Пересоберётся в играх — иногда убирает фризы компиляции шейдеров.", On: true, paths: []string{la + `\D3DSCache`, la + `\NVIDIA\DXCache`, la + `\NVIDIA\GLCache`, la + `\AMD\DxCache`}},
-		{ID: "crashdumps", Name: "Отчёты об ошибках и дампы", Desc: "Дампы памяти после сбоев и очереди отчётов — весят много, не нужны.", On: true, paths: []string{la + `\CrashDumps`, win + `\Minidump`, pd + `\Microsoft\Windows\WER\ReportQueue`, pd + `\Microsoft\Windows\WER\ReportArchive`}},
+		{ID: "shadercache", Name: "Кэш шейдеров видеокарты", Desc: "Кэш DirectX/NVIDIA/AMD. Пересоберётся в играх. Иногда убирает фризы компиляции шейдеров.", On: true, paths: []string{la + `\D3DSCache`, la + `\NVIDIA\DXCache`, la + `\NVIDIA\GLCache`, la + `\AMD\DxCache`}},
+		{ID: "crashdumps", Name: "Отчёты об ошибках и дампы", Desc: "Дампы памяти после сбоев и очереди отчётов. Весят много, не нужны.", On: true, paths: []string{la + `\CrashDumps`, win + `\Minidump`, pd + `\Microsoft\Windows\WER\ReportQueue`, pd + `\Microsoft\Windows\WER\ReportArchive`}},
 		{ID: "delivery", Name: "Кэш раздачи обновлений", Desc: "Файлы, которые Windows раздаёт другим ПК в сети.", On: true, paths: []string{win + `\SoftwareDistribution\DeliveryOptimization`}},
-		{ID: "prefetch", Name: "Prefetch", Desc: "Файлы, по которым Windows ускоряет запуск программ. Удаление ничего не ускоряет — наоборот, первые запуски станут медленнее. Освобождает лишь десятки МБ.", paths: []string{win + `\Prefetch`}},
+		{ID: "prefetch", Name: "Prefetch", Desc: "Файлы, по которым Windows ускоряет запуск программ. Удаление ничего не ускоряет. Наоборот, первые запуски станут медленнее. Освобождает лишь десятки МБ.", paths: []string{win + `\Prefetch`}},
 		{ID: "logs", Name: "Журналы системы", Desc: "Старые лог-файлы Windows.", On: true, paths: []string{win + `\Logs`, pd + `\Microsoft\Windows\WER\Temp`}},
 		{ID: "recycle", Name: "Корзина", Desc: "Удалённые файлы на всех дисках.", paths: []string{}},
 	}
@@ -743,7 +749,7 @@ func apiClean(ids []string) Result {
 		}
 		logLine("OK", msg)
 	}
-	return Result{true, "Освобождено " + fmtBytes(total) + ". Занятые программами файлы пропущены — подробности в «Журнале»."}
+	return Result{true, "Освобождено " + fmtBytes(total) + ". Занятые программами файлы пропущены. Подробности в «Журнале»."}
 }
 func fmtBytes(b int64) string {
 	switch {
@@ -930,170 +936,6 @@ func findApp(id string) map[string]interface{} {
 		}
 	}
 	return nil
-}
-
-/* ============ Драйверы ============ */
-// Ключевые устройства: видеокарта, сеть, звук, Bluetooth, чипсет — с версией и датой драйвера.
-// Встроенные драйверы Microsoft не показываем: они обновляются вместе с Windows (и у них фиктивные даты 2006 года).
-func apiDriverList() []map[string]interface{} {
-	out := psLine(`
-Get-CimInstance Win32_PnPSignedDriver | Where-Object {
-  $_.DeviceName -and $_.DriverVersion -and $_.DriverProviderName -notmatch '^Microsoft' -and $_.DeviceID -match '^(PCI|USB|HDAUDIO|BTH|SWD\\DRIVERENUM)' -and
-  ($_.DeviceClass -in 'DISPLAY','NET','MEDIA','BLUETOOTH' -or ($_.DeviceClass -eq 'SYSTEM' -and $_.DeviceName -match 'chipset|SMBus|PSP|GPIO|I2C|Management Engine|Serial IO|Platform'))
-} | Sort-Object DeviceName -Unique | Select-Object -First 30 DeviceName, DriverVersion, DriverProviderName, DeviceClass,
-  @{n='Date';e={ if($_.DriverDate){ $_.DriverDate.ToString('yyyy-MM-dd') } else { '' } }} | ConvertTo-Json -Compress`)
-	if strings.HasPrefix(out, "{") {
-		out = "[" + out + "]"
-	}
-	var devs []struct{ DeviceName, DriverVersion, DriverProviderName, DeviceClass, Date string }
-	json.Unmarshal([]byte(out), &devs)
-	res := []map[string]interface{}{}
-	for _, d := range devs {
-		age := -1
-		if t, err := time.Parse("2006-01-02", d.Date); err == nil {
-			age = int(time.Since(t).Hours() / 24 / 30)
-		}
-		res = append(res, map[string]interface{}{
-			"name": d.DeviceName, "cur": d.DriverVersion, "provider": d.DriverProviderName,
-			"cls": strings.ToLower(d.DeviceClass), "date": d.Date, "age": age,
-		})
-	}
-	return res
-}
-
-// Поиск обновлений драйверов: Windows Update + драйвер NVIDIA с серверов NVIDIA (только поиск). Занимает 10–60 секунд.
-func apiDriverScan() map[string]interface{} {
-	type nvRes struct {
-		d   *nvDriver
-		err error
-	}
-	nvCh := make(chan nvRes, 1)
-	go func() { d, err := nvCheck(); nvCh <- nvRes{d, err} }()
-
-	out, _ := ps(`
-$ErrorActionPreference='Stop'
-try{
-  $s=New-Object -ComObject Microsoft.Update.Session
-  $r=$s.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'")
-  $list=@(foreach($u in $r.Updates){
-    [pscustomobject]@{id=$u.Identity.UpdateID; title=$u.Title; provider=$u.DriverProvider; model=$u.DriverModel; cls=$u.DriverClass;
-      date=$(if($u.DriverVerDate){ ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd') } else { '' })}
-  })
-  ConvertTo-Json -Compress -InputObject @{ok=$true; list=$list}
-}catch{ ConvertTo-Json -Compress -InputObject @{ok=$false; msg=$_.Exception.Message} }`)
-	var r struct {
-		Ok   bool                     `json:"ok"`
-		Msg  string                   `json:"msg"`
-		List []map[string]interface{} `json:"list"`
-	}
-	wuOk := json.Unmarshal([]byte(strings.TrimSpace(out)), &r) == nil && r.Ok
-	if !wuOk {
-		logLine("ERR", "Поиск драйверов в Windows Update не удался: "+r.Msg)
-	} else {
-		logLine("INFO", fmt.Sprintf("Windows Update: найдено обновлений драйверов — %d", len(r.List)))
-	}
-	list := r.List
-	if list == nil {
-		list = []map[string]interface{}{}
-	}
-
-	res := map[string]interface{}{"ok": wuOk, "list": list}
-	if nv := <-nvCh; nv.err != nil {
-		logLine("WARN", "NVIDIA: не удалось проверить драйвер — "+nv.err.Error())
-	} else if nv.d != nil {
-		upd := nvNewer(nv.d.Latest, nv.d.Installed)
-		res["nvidia"] = map[string]interface{}{"gpu": nv.d.GPU, "installed": nv.d.Installed, "latest": nv.d.Latest, "update": upd}
-		logLine("INFO", "NVIDIA: установлен "+orDash(nv.d.Installed)+", последний "+nv.d.Latest)
-		if upd {
-			res["list"] = append([]map[string]interface{}{{
-				"id": "nvidia:" + nv.d.Latest, "title": "NVIDIA Game Ready " + nv.d.Latest + " — " + nv.d.GPU,
-				"provider": "NVIDIA · " + nv.d.Size + " · с серверов NVIDIA", "date": nv.d.Date,
-			}}, list...)
-		}
-		res["ok"] = true
-	}
-	if res["ok"] == false {
-		res["msg"] = "Windows Update не ответил. Проверьте интернет и что служба «Центр обновления Windows» не отключена."
-	}
-	return res
-}
-
-// Установка выбранных обновлений драйверов (по UpdateID из apiDriverScan)
-func apiUpdateDrivers(ids []string) map[string]interface{} {
-	if len(ids) == 0 {
-		return map[string]interface{}{"ok": false, "msg": "Не выбрано ни одного драйвера"}
-	}
-	msgs, okAny, reboot := []string{}, false, false
-	wuIDs := []string{}
-	for _, id := range ids {
-		if !strings.HasPrefix(id, "nvidia:") {
-			wuIDs = append(wuIDs, id)
-			continue
-		}
-		d, err := nvCheck()
-		if err == nil && d != nil {
-			err = nvInstall(d)
-		}
-		if err != nil {
-			logLine("ERR", "NVIDIA: "+err.Error())
-			msgs = append(msgs, "Драйвер NVIDIA не установлен: "+err.Error()+".")
-		} else {
-			okAny, reboot = true, true
-			msgs = append(msgs, "Драйвер NVIDIA "+d.Latest+" установлен.")
-		}
-	}
-	if len(wuIDs) > 0 {
-		r := wuInstallDrivers(wuIDs)
-		msgs = append(msgs, r["msg"].(string))
-		okAny = okAny || r["ok"].(bool)
-		reboot = reboot || r["reboot"].(bool)
-	}
-	return map[string]interface{}{"ok": okAny, "msg": strings.Join(msgs, " "), "reboot": reboot}
-}
-
-func wuInstallDrivers(ids []string) map[string]interface{} {
-	quoted := make([]string, 0, len(ids))
-	for _, id := range ids {
-		quoted = append(quoted, "'"+strings.ReplaceAll(id, "'", "")+"'")
-	}
-	logLine("INFO", fmt.Sprintf("=== Установка драйверов из Windows Update (%d) ===", len(ids)))
-	out, _ := ps(fmt.Sprintf(`
-$ErrorActionPreference='Stop'
-try{
-  $want=@(%s)
-  $s=New-Object -ComObject Microsoft.Update.Session
-  $r=$s.CreateUpdateSearcher().Search("IsInstalled=0 and Type='Driver'")
-  $c=New-Object -ComObject Microsoft.Update.UpdateColl
-  foreach($u in $r.Updates){ if($want -contains $u.Identity.UpdateID){ if(-not $u.EulaAccepted){$u.AcceptEula()}; $c.Add($u) | Out-Null } }
-  if($c.Count -eq 0){ '{"ok":false,"done":0,"total":0,"reboot":false}'; return }
-  $d=$s.CreateUpdateDownloader(); $d.Updates=$c; $d.Download() | Out-Null
-  $i=$s.CreateUpdateInstaller(); $i.Updates=$c; $res=$i.Install()
-  $ok=0; for($k=0;$k -lt $c.Count;$k++){ if($res.GetUpdateResult($k).ResultCode -eq 2){$ok++} }
-  ConvertTo-Json -Compress -InputObject @{ok=($ok -gt 0); done=$ok; total=$c.Count; reboot=$res.RebootRequired}
-}catch{ ConvertTo-Json -Compress -InputObject @{ok=$false; done=0; total=0; reboot=$false; msg=$_.Exception.Message} }`, strings.Join(quoted, ",")))
-	var r struct {
-		Ok          bool
-		Done, Total int
-		Reboot      bool
-		Msg         string
-	}
-	json.Unmarshal([]byte(strings.TrimSpace(out)), &r)
-	if r.Total == 0 {
-		logLine("ERR", "Драйверы не установлены: "+orDash(r.Msg))
-		return map[string]interface{}{"ok": false, "msg": "Драйверы из Windows Update не установлены. Подробности — в Журнале.", "reboot": false}
-	}
-	logLine("OK", fmt.Sprintf("Установлено драйверов: %d из %d", r.Done, r.Total))
-	msg := fmt.Sprintf("Из Windows Update установлено драйверов: %d из %d.", r.Done, r.Total)
-	return map[string]interface{}{"ok": r.Ok, "msg": msg, "reboot": r.Reboot}
-}
-func apiBackupDrivers() Result {
-	dst := filepath.Join(kernDir, "DriverBackup")
-	os.MkdirAll(dst, 0755)
-	if out, err := run("dism.exe", "/online", "/export-driver", "/destination:"+dst); err != nil {
-		logLine("ERR", "Резервная копия драйверов: "+strings.TrimSpace(out))
-		return errR("DISM не смог сохранить драйверы. Подробности — в «Журнале».")
-	}
-	return okR("Копия драйверов сохранена в " + dst)
 }
 
 /* ============ Авто-очистка ============ */

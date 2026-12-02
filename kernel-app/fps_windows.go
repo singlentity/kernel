@@ -159,13 +159,13 @@ func checkRam(h hwInfo, laptop bool) FpsCheck {
 	case rated > cur+100:
 		c.Status = "bad"
 		c.Value = fmt.Sprintf("%d из %d МГц", cur, rated)
-		c.Hint = "Память работает медленнее, чем рассчитана. В играх, где упор в процессор, это минус 10–20% FPS. Включите профиль " + expo + " в BIOS — это одна галочка, Windows так сделать не может."
+		c.Hint = "Память работает медленнее, чем рассчитана. В играх, где упор в процессор, это минус 10–20% FPS. Включите профиль " + expo + " в BIOS. Это одна галочка, Windows так сделать не может."
 	case laptop:
 		c.Status = "ok"
 		c.Hint = "В ноутбуках частота памяти задана производителем."
 	case (typ == 26 && cur <= 2666) || (typ == 34 && cur <= 4800):
 		c.Status = "warn"
-		c.Hint = "Похоже, профиль " + expo + " в BIOS выключен: игровые комплекты " + gen + " обычно быстрее (" + map[int]string{26: "3200–3600", 34: "6000 и выше"}[typ] + " МГц). Проверьте в BIOS — включение даёт до 10–20% FPS в упоре в процессор."
+		c.Hint = "Похоже, профиль " + expo + " в BIOS выключен: игровые комплекты " + gen + " обычно быстрее (" + map[int]string{26: "3200–3600", 34: "6000 и выше"}[typ] + " МГц). Проверьте в BIOS. Включение даёт до 10–20% FPS в упоре в процессор."
 	default:
 		c.Status = "ok"
 		c.Hint = "Память работает на своей скорости."
@@ -285,7 +285,7 @@ func checkCable(h hwInfo, laptop bool) (FpsCheck, bool) {
 		if s.primary && isIntegrated(s.adapter) {
 			c.Status = "bad"
 			c.Value = "к материнской плате"
-			c.Hint = "Основной монитор работает через встроенную графику (" + s.adapter + "), а не через " + dgpu + ". Игры могут идти в разы медленнее. Переткните кабель монитора в разъём видеокарты — он ниже, на горизонтальной планке, а не рядом с USB."
+			c.Hint = "Основной монитор работает через встроенную графику (" + s.adapter + "), а не через " + dgpu + ". Игры могут идти в разы медленнее. Переткните кабель монитора в разъём видеокарты. Он ниже, на горизонтальной планке, а не рядом с USB."
 		}
 	}
 	return c, true
@@ -311,7 +311,7 @@ func checkRefresh() FpsCheck {
 		}
 	}
 	c.Value = strings.Join(vals, " · ")
-	c.Hint = "Экран работает на максимальной частоте, которую отдаёт видеокарта. Если монитор должен уметь больше — подключите его кабелем DisplayPort или HDMI 2.0+."
+	c.Hint = "Экран работает на максимальной частоте, которую отдаёт видеокарта. Если монитор должен уметь больше, подключите его кабелем DisplayPort или HDMI 2.0+."
 	if ss[0].cur <= 60 {
 		c.Status = "info"
 	}
@@ -348,7 +348,7 @@ func checkVbs() FpsCheck {
 	switch st["status"] {
 	case 2:
 		c.Status, c.Value = "warn", "работает"
-		c.Hint = "VBS отнимает в части игр 5–10% FPS и заметно портит 1% low. Отключение ослабляет защиту ядра — решайте сами, подробности в «Ускорении»."
+		c.Hint = "VBS отнимает в части игр 5–10% FPS и заметно портит 1% low. Отключение ослабляет защиту ядра. Решайте сами, подробности в «Ускорении»."
 		c.Fix, c.FixTxt = "tweak:vbs", "Отключить"
 	case 0, 1:
 		c.Status, c.Value, c.Hint = "ok", "не работает", "VBS не тормозит игры."
@@ -378,7 +378,7 @@ func checkPower(laptop bool) FpsCheck {
 		ov, ok := overlayScheme()
 		if ok && ov != overlayBestPerf {
 			c.Status, c.Value = "warn", "режим не максимальный"
-			c.Hint = "На ноутбуке от сети режим питания Windows стоит не на «Максимальная производительность» — процессор и видеокарта получают меньше мощности. KERNEL переключит режим (ноутбук будет громче и теплее)."
+			c.Hint = "На ноутбуке от сети режим питания Windows стоит не на «Максимальная производительность». Процессор и видеокарта получают меньше мощности. KERNEL переключит режим (ноутбук будет громче и теплее)."
 			c.Fix, c.FixTxt = "laptoppower", "Включить максимум"
 			return c
 		}
@@ -426,7 +426,7 @@ func applyLaptopPower() Result {
 	if !setOverlay(overlayBestPerf) {
 		return errR("Windows не дала сменить режим питания. Сделайте вручную: Параметры → Система → Питание → Режим питания → «Максимальная производительность».")
 	}
-	return okR("Режим питания: «Максимальная производительность». Вернуть — Параметры → Система → Питание.")
+	return okR("Режим питания: «Максимальная производительность». Вернуть: Параметры → Система → Питание.")
 }
 
 func applyPowerPlan() Result {
@@ -454,7 +454,7 @@ func checkHags(h hwInfo) (FpsCheck, bool) {
 		return c, true
 	}
 	c.Status, c.Value = "warn", "выключено"
-	c.Hint = "У " + gpu + " без HAGS не включится генерация кадров DLSS (Frame Generation) — а это самый большой прирост FPS в новых играх. Нужна перезагрузка."
+	c.Hint = "У " + gpu + " без HAGS не включится генерация кадров DLSS (Frame Generation). А это самый большой прирост FPS в новых играх. Нужна перезагрузка."
 	c.Fix, c.FixTxt = "tweak:hags", "Включить"
 	return c, true
 }
@@ -467,7 +467,7 @@ func checkGameMode() FpsCheck {
 	switch {
 	case rec:
 		c.Status, c.Value = "bad", "идёт фоновая запись"
-		c.Hint = "Xbox Game Bar постоянно пишет «последние 30 секунд» игры — это несколько процентов FPS и нагрузка на видеокарту."
+		c.Hint = "Xbox Game Bar постоянно пишет «последние 30 секунд» игры. Это несколько процентов FPS и нагрузка на видеокарту."
 		c.Fix, c.FixTxt = "tweak:gamedvr", "Выключить запись"
 	case off:
 		c.Status, c.Value = "warn", "игровой режим выключен"
@@ -493,14 +493,27 @@ func checkDriverAge(h hwInfo) (FpsCheck, bool) {
 		c := FpsCheck{ID: "driver", Title: "Драйвер видеокарты", Value: "от " + t.Format("02.01.2006")}
 		if months >= 6 {
 			c.Status = "warn"
-			c.Hint = fmt.Sprintf("Драйверу %s около %d мес. В новых драйверах — оптимизации под свежие игры, иногда +5–15%% FPS именно в них.", g.Name, months)
-			c.Fix, c.FixTxt = "tab:drivers", "Обновить"
+			c.Hint = fmt.Sprintf("Драйверу %s около %d мес. В новых драйверах есть оптимизации под свежие игры, иногда +5–15%% FPS именно в них. Скачайте последний с официального сайта.", g.Name, months)
+			c.Fix, c.FixTxt = "url:"+driverSite(g.Name), "Сайт драйверов"
 		} else {
 			c.Status, c.Hint = "ok", "Драйвер "+g.Name+" свежий."
 		}
 		return c, true
 	}
 	return FpsCheck{}, false
+}
+
+// Официальная страница драйверов производителя видеокарты
+func driverSite(gpu string) string {
+	n := strings.ToLower(gpu)
+	switch {
+	case strings.Contains(n, "nvidia") || strings.Contains(n, "geforce"):
+		return "https://www.nvidia.com/ru-ru/geforce/drivers/"
+	case strings.Contains(n, "radeon"):
+		return "https://www.amd.com/ru/support/download/drivers.html"
+	default:
+		return "https://www.intel.ru/content/www/ru/ru/download-center/home.html"
+	}
 }
 
 /* ---------- 9. Место на системном диске ---------- */

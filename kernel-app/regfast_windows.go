@@ -94,3 +94,51 @@ func serviceStart(name string) int {
 	}
 	return int(v)
 }
+
+func regWriteStringNative(root, path, name, val string) error {
+	k, _, err := registry.CreateKey(regRoot(root), path, registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetStringValue(name, val)
+}
+
+func regWriteBinaryNative(root, path, name string, val []byte) error {
+	k, _, err := registry.CreateKey(regRoot(root), path, registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	return k.SetBinaryValue(name, val)
+}
+
+func regReadBinary(root, path, name string) ([]byte, bool) {
+	k, err := registry.OpenKey(regRoot(root), path, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return nil, false
+	}
+	defer k.Close()
+	b, _, err := k.GetBinaryValue(name)
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+// Все строковые значения ключа (для автозагрузки); ok=false, если ключа нет
+func regStringValues(root, path string) map[string]string {
+	res := map[string]string{}
+	k, err := registry.OpenKey(regRoot(root), path, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return res
+	}
+	defer k.Close()
+	names, _ := k.ReadValueNames(-1)
+	for _, n := range names {
+		if s, _, err := k.GetStringValue(n); err == nil {
+			res[n] = s
+		}
+	}
+	return res
+}

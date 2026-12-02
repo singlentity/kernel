@@ -12,7 +12,7 @@ import (
 	webview2 "github.com/jchv/go-webview2"
 )
 
-//go:embed ui/app.html ui/app.js fonts/Inter-Regular.otf fonts/Inter-Medium.otf fonts/Inter-SemiBold.otf fonts/Inter-Bold.otf fonts/Inter-ExtraBold.otf
+//go:embed ui/app.html ui/app.js assets/wallpaper.png
 var assets embed.FS
 
 func startServer() string {
@@ -68,7 +68,7 @@ func main() {
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug: false,
 		WindowOptions: webview2.WindowOptions{
-			Title:  "KERNEL — System Optimizer",
+			Title:  "KERNEL",
 			Width:  winW,
 			Height: winH,
 			Center: true,
@@ -101,6 +101,8 @@ func main() {
 	bind("revertTweaks", apiRevertTweaks)
 	bind("fpsCheck", apiFpsCheck)
 	bind("fpsFix", apiFpsFix)
+	bind("startupList", apiStartupList)
+	bind("startupSet", apiStartupSet)
 	bind("revertAll", apiRevertAll)
 	bind("cleanScan", apiCleanScan)
 	bind("clean", apiClean)
@@ -110,9 +112,6 @@ func main() {
 	bind("appsList", apiAppsList)
 	bind("install", apiInstall)
 	bind("downloadAll", apiDownloadAll)
-	bind("driverList", apiDriverList)
-	bind("updateDrivers", apiUpdateDrivers)
-	bind("backupDrivers", apiBackupDrivers)
 	bind("logLines", apiLogLines)
 	bind("toggleAutoClean", apiToggleAutoClean)
 	bind("autoCleanStatus", apiAutoCleanStatus)
@@ -122,10 +121,7 @@ func main() {
 	bind("reboot", apiReboot)
 	bind("freshList", apiFreshList)
 	bind("freshApply", apiFreshApply)
-	bind("setWallpaper", apiSetWallpaper)
-	bind("pinInfo", apiPinInfo)
 	bind("procCount", apiProcCount)
-	bind("driverScan", apiDriverScan)
 
 	w.Navigate(url)
 	w.Run()

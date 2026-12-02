@@ -2,8 +2,6 @@ package main
 
 import (
 	"os"
-	"syscall"
-	"unsafe"
 	"strings"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +10,7 @@ import (
 /* ===== Вкладка «Чистый старт»: базовая настройка свежей Windows ===== */
 
 type FreshItem struct {
-	ID, Name, Desc string
+	ID, Group, Name, Desc string
 	On             bool // рекомендация по умолчанию (не используется для состояния)
 	explorer       bool // требуется перезапуск Проводника
 	apply          func()
@@ -46,17 +44,21 @@ func itoa(i int) string {
 }
 
 func freshDefs() []FreshItem {
-	adv := `SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced`
+	adv := advPath
 	cdm := `SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager`
+	const gStart, gDesk, gView = "Пуск и панель задач", "Рабочий стол", "Вид и Проводник"
 	return []FreshItem{
-		{ID: "startclean", Name: "Чистое меню Пуск", On: true, explorer: true,
-			Desc: "Убирает из Пуска рекомендации, рекламу, «недавно добавленные» и советы Microsoft. Остаётся только то, что закрепили вы.",
+		{ID: "emptystart", Group: gStart, Name: "Пустой Пуск, в нём только Корзина", On: true, explorer: true,
+			Desc: "Убирает все закреплённые приложения из Пуска и закрепляет Корзину. Рекомендации и «недавние» тоже скрываются. Срабатывает при следующем входе в систему (Windows 11 24H2 и новее). Потом можно закреплять что угодно, KERNEL это не перезапишет.",
+			apply: applyEmptyStart, revert: revertEmptyStart, applied: emptyStartOn},
+		{ID: "startclean", Group: gStart, Name: "Без рекламы и рекомендаций в Пуске", On: true, explorer: true,
+			Desc: "Убирает рекомендации, «недавно добавленные», советы Microsoft и тихую установку предложенных приложений.",
 			apply: func() {
 				regDword("HKCU", adv, "Start_IrisRecommendations", 0)
 				regDword("HKCU", adv, "Start_TrackDocs", 0)
 				regDword("HKCU", adv, "Start_TrackProgs", 0)
-				regDword("HKLM", `SOFTWARE\Policies\Microsoft\Windows\Explorer`, "HideRecommendedSection", 1)
-				regDword("HKCU", `SOFTWARE\Policies\Microsoft\Windows\Explorer`, "HideRecommendedSection", 1)
+				regDword("HKLM", explorerPol, "HideRecommendedSection", 1)
+				regDword("HKCU", explorerPol, "HideRecommendedSection", 1)
 				for _, v := range []string{"SubscribedContent-338388Enabled", "SubscribedContent-338389Enabled", "SubscribedContent-310093Enabled", "SystemPaneSuggestionsEnabled", "SilentInstalledAppsEnabled", "OemPreInstalledAppsEnabled", "PreInstalledAppsEnabled"} {
 					regDword("HKCU", cdm, v, 0)
 				}
@@ -66,58 +68,60 @@ func freshDefs() []FreshItem {
 				regDword("HKCU", adv, "Start_IrisRecommendations", 1)
 				regDword("HKCU", adv, "Start_TrackDocs", 1)
 				regDword("HKCU", adv, "Start_TrackProgs", 1)
-				regDel("HKLM", `SOFTWARE\Policies\Microsoft\Windows\Explorer`, "HideRecommendedSection")
-				regDel("HKCU", `SOFTWARE\Policies\Microsoft\Windows\Explorer`, "HideRecommendedSection")
+				regDel("HKLM", explorerPol, "HideRecommendedSection")
+				regDel("HKCU", explorerPol, "HideRecommendedSection")
+				regDel("HKLM", `SOFTWARE\Microsoft\PolicyManager\current\device\Start`, "HideRecommendedSection")
 			},
 			applied: func() bool { return dwordIs("HKCU", adv, "Start_IrisRecommendations", 0) }},
-		{ID: "cleandesktop", Name: "Чистый рабочий стол", On: true, explorer: true,
-			Desc: "Убирает с рабочего стола все системные значки Windows (Корзина, Этот компьютер, Сеть, папка пользователя, «Сведения об изображении»). Ваши файлы и ярлыки не трогаются.",
+		{ID: "smallicons", Group: gStart, Name: "Мелкие значки на панели задач", On: true, explorer: true,
+			Desc: "Включает «Показывать маленькие кнопки панели задач: всегда». Панель становится ниже, на экране больше места. Работает в Windows 11 24H2 и новее и в Windows 10.",
+			apply: applySmallIcons, revert: revertSmallIcons, applied: smallIconsOn},
+		{ID: "emptytaskbar", Group: gStart, Name: "Пустая панель задач", On: false, explorer: true,
+			Desc: "Открепляет всё, что Windows закрепила сама: Edge, Store, Проводник. Свои программы закрепите потом сами. Откат возвращает прежний набор.",
+			apply: applyEmptyTaskbar, revert: revertEmptyTaskbar, applied: emptyTaskbarOn},
+		{ID: "hidesearch", Group: gStart, Name: "Без строки поиска на панели задач", On: true,
+			Desc:    "Поиск по-прежнему работает: нажмите Пуск и начните печатать или Win+S.",
+			apply:   func() { regDword("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Search`, "SearchboxTaskbarMode", 0) },
+			revert:  func() { regDword("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Search`, "SearchboxTaskbarMode", 2) },
+			applied: func() bool { return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Search`, "SearchboxTaskbarMode", 0) }},
+		{ID: "hidewidgets", Group: gStart, Name: "Без виджетов погоды и новостей", On: true,
+			Desc: "Убирает кнопку виджетов слева на панели задач и запрещает им работать в фоне.",
+			apply: func() {
+				regDword("HKCU", adv, "TaskbarDa", 0)
+				regDword("HKLM", `SOFTWARE\Policies\Microsoft\Dsh`, "AllowNewsAndInterests", 0)
+			},
+			revert: func() {
+				regDword("HKCU", adv, "TaskbarDa", 1)
+				regDel("HKLM", `SOFTWARE\Policies\Microsoft\Dsh`, "AllowNewsAndInterests")
+			},
+			applied: func() bool { return dwordIs("HKCU", adv, "TaskbarDa", 0) }},
+		{ID: "hidetaskview", Group: gStart, Name: "Без кнопки «Представление задач»", On: true,
+			Desc:    "Убирает кнопку виртуальных рабочих столов. Win+Tab работает как раньше.",
+			apply:   func() { regDword("HKCU", adv, "ShowTaskViewButton", 0) },
+			revert:  func() { regDword("HKCU", adv, "ShowTaskViewButton", 1) },
+			applied: func() bool { return dwordIs("HKCU", adv, "ShowTaskViewButton", 0) }},
+
+		{ID: "wallpaper", Group: gDesk, Name: "Обои KERNEL", On: true,
+			Desc:  "Чёрные обои с логотипом KERNEL и ссылкой на Telegram-канал, 4K, чёткие на любом мониторе. На вертикальном мониторе логотип не обрежется. Откат возвращает прежние обои.",
+			apply: applyKernelWallpaper, revert: revertKernelWallpaper, applied: kernelWallpaperOn},
+		{ID: "cleandesktop", Group: gDesk, Name: "Пустой рабочий стол", On: true, explorer: true,
+			Desc: "Убирает системные значки: Корзину, «Этот компьютер», Сеть, папку пользователя. Корзина переезжает в Пуск. Ваши файлы и ярлыки не трогаются.",
 			apply: func() {
 				for _, g := range []string{guidRecycle, guidThisPC, guidUser, guidNetwork, guidCPanel, guidSpot} {
 					hideDesktopIcon(g, 1)
 				}
+				pinRecycleToStart()
 			},
 			revert: func() {
-				for _, g := range []string{guidRecycle, guidThisPC, guidUser, guidNetwork, guidCPanel, guidSpot} {
+				for _, g := range []string{guidRecycle, guidThisPC} {
 					hideDesktopIcon(g, 0)
 				}
 			},
 			applied: func() bool {
-				return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel`, guidThisPC, 1)
-			}},
-		{ID: "recyclebin", Name: "Убрать корзину с рабочего стола", On: false, explorer: true,
-			Desc: "Прячет значок корзины с рабочего стола, чтобы не мозолил глаз (будет находиться в меню Пуск). Сама корзина продолжает работать.",
-			apply: func() {
-				hideDesktopIcon(guidRecycle, 1)
-				pinRecycleToStart()
-			},
-			revert: func() {
-				hideDesktopIcon(guidRecycle, 0)
-				os.Remove(filepath.Join(os.Getenv("ProgramData"), `Microsoft\Windows\Start Menu\Programs\Корзина.lnk`))
-			},
-			applied: func() bool {
 				return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel`, guidRecycle, 1)
 			}},
-		{ID: "fileext", Name: "Показывать расширения файлов", On: true, explorer: true,
-			Desc: "Включает отображение .exe, .txt, .jpg в именах файлов — так видно, что ты реально открываешь. Первое, что делает любой опытный пользователь.",
-			apply:   func() { regDword("HKCU", adv, "HideFileExt", 0) },
-			revert:  func() { regDword("HKCU", adv, "HideFileExt", 1) },
-			applied: func() bool { return dwordIs("HKCU", adv, "HideFileExt", 0) }},
-		{ID: "classicmenu", Name: "Классическое контекстное меню", On: true, explorer: true,
-			Desc: "Возвращает полное меню по правому клику из Windows 10 — без «Показать дополнительные параметры» в два шага.",
-			apply: func() {
-				k := `HKCU\SOFTWARE\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32`
-				reg("add", k, "/ve", "/t", "REG_SZ", "/d", "", "/f")
-			},
-			revert: func() {
-				run("reg.exe", "delete", `HKCU\SOFTWARE\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}`, "/f")
-			},
-			applied: func() bool {
-				_, err := run("reg.exe", "query", `HKCU\SOFTWARE\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32`)
-				return err == nil
-			}},
-		{ID: "darkmode", Name: "Тёмная тема Windows", On: true, explorer: false,
-			Desc: "Переключает систему и приложения в тёмный режим.",
+		{ID: "darkmode", Group: gView, Name: "Тёмная тема", On: true,
+			Desc: "Система и приложения в тёмном режиме.",
 			apply: func() {
 				p := `SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize`
 				regDword("HKCU", p, "AppsUseLightTheme", 0)
@@ -128,28 +132,26 @@ func freshDefs() []FreshItem {
 				regDword("HKCU", p, "AppsUseLightTheme", 1)
 				regDword("HKCU", p, "SystemUsesLightTheme", 1)
 			},
-			applied: func() bool { return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "AppsUseLightTheme", 0) }},
-		{ID: "hidewidgets", Name: "Убрать виджеты с панели задач", On: true, explorer: false,
-			Desc: "Прячет кнопку погоды/новостей слева на панели задач.",
+			applied: func() bool {
+				return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize`, "AppsUseLightTheme", 0)
+			}},
+		{ID: "fileext", Group: gView, Name: "Показывать расширения файлов", On: true, explorer: true,
+			Desc:    "Видно .exe, .txt, .jpg в именах файлов, то есть что именно вы открываете.",
+			apply:   func() { regDword("HKCU", adv, "HideFileExt", 0) },
+			revert:  func() { regDword("HKCU", adv, "HideFileExt", 1) },
+			applied: func() bool { return dwordIs("HKCU", adv, "HideFileExt", 0) }},
+		{ID: "classicmenu", Group: gView, Name: "Полное меню по правому клику", On: true, explorer: true,
+			Desc: "Как в Windows 10: сразу все пункты, без «Показать дополнительные параметры».",
 			apply: func() {
-				regDword("HKCU", adv, "TaskbarDa", 0)
-				regDword("HKLM", `SOFTWARE\Policies\Microsoft\Dsh`, "AllowNewsAndInterests", 0)
+				reg("add", `HKCU\SOFTWARE\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32`, "/ve", "/t", "REG_SZ", "/d", "", "/f")
 			},
 			revert: func() {
-				regDword("HKCU", adv, "TaskbarDa", 1)
-				regDel("HKLM", `SOFTWARE\Policies\Microsoft\Dsh`, "AllowNewsAndInterests")
+				run("reg.exe", "delete", `HKCU\SOFTWARE\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}`, "/f")
 			},
-			applied: func() bool { return dwordIs("HKCU", adv, "TaskbarDa", 0) }},
-		{ID: "hidesearch", Name: "Скрыть поиск с панели задач", On: true, explorer: false,
-			Desc: "Полностью убирает строку поиска с панели задач (режим «Скрыть»). Поиск по-прежнему работает по кнопке Пуск или Win+S.",
-			apply:   func() { regDword("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Search`, "SearchboxTaskbarMode", 0) },
-			revert:  func() { regDword("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Search`, "SearchboxTaskbarMode", 2) },
-			applied: func() bool { return dwordIs("HKCU", `SOFTWARE\Microsoft\Windows\CurrentVersion\Search`, "SearchboxTaskbarMode", 0) }},
-		{ID: "hidetaskview", Name: "Убрать кнопку «Представление задач»", On: false, explorer: false,
-			Desc: "Прячет кнопку переключения рабочих столов с панели задач.",
-			apply:   func() { regDword("HKCU", adv, "ShowTaskViewButton", 0) },
-			revert:  func() { regDword("HKCU", adv, "ShowTaskViewButton", 1) },
-			applied: func() bool { return dwordIs("HKCU", adv, "ShowTaskViewButton", 0) }},
+			applied: func() bool {
+				_, err := run("reg.exe", "query", `HKCU\SOFTWARE\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32`)
+				return err == nil
+			}},
 	}
 }
 
@@ -161,7 +163,7 @@ func apiFreshList() []map[string]interface{} {
 			on = f.applied()
 		}
 		res = append(res, map[string]interface{}{
-			"id": f.ID, "name": f.Name, "desc": f.Desc, "on": on, "applied": on,
+			"id": f.ID, "group": f.Group, "name": f.Name, "desc": f.Desc, "on": on, "applied": on, "rec": f.On,
 		})
 	}
 	return res
@@ -198,7 +200,7 @@ func apiFreshApply(ids []string) Result {
 		restartExplorer()
 	}
 	if changed == 0 {
-		return okR("Всё уже в выбранном состоянии — менять нечего.")
+		return okR("Всё уже в выбранном состоянии. Менять нечего.")
 	}
 	return okR("Готово. Изменено пунктов: " + itoa2(changed) + ". Состояние сохранено.")
 }
@@ -220,47 +222,6 @@ func restartExplorer() {
 	exec.Command(os.Getenv("WINDIR") + `\\explorer.exe`).Start()
 }
 
-/* ===== Обои ===== */
-// Ставит обои: путь к файлу или "" = стандартные обои Windows 11
-func apiSetWallpaper(path string) Result {
-	if path == "" {
-		// пробуем пользовательский wallpaper.* рядом с exe, иначе стандартные обои Windows 11
-		exe, _ := os.Executable()
-		dir := filepath.Dir(exe)
-		for _, n := range []string{"wallpaper.jpg", "wallpaper.png", "wallpaper.jpeg"} {
-			p := filepath.Join(dir, n)
-			if _, err := os.Stat(p); err == nil {
-				path = p
-				break
-			}
-		}
-		if path == "" {
-			path = os.Getenv("WINDIR") + `\Web\Wallpaper\Windows\img0.jpg`
-		}
-	}
-	if _, err := os.Stat(path); err != nil {
-		return errR("Файл обоев не найден: " + path)
-	}
-	reg("add", `HKCU\Control Panel\Desktop`, "/v", "WallpaperStyle", "/t", "REG_SZ", "/d", "10", "/f") // заполнение
-	reg("add", `HKCU\Control Panel\Desktop`, "/v", "TileWallpaper", "/t", "REG_SZ", "/d", "0", "/f")
-	// SystemParametersInfo применяет обои сразу (rundll32 UpdatePerUserSystemParameters часто не срабатывает)
-	p, _ := syscall.UTF16PtrFromString(path)
-	r, _, _ := syscall.NewLazyDLL("user32.dll").NewProc("SystemParametersInfoW").Call(0x14 /*SPI_SETDESKWALLPAPER*/, 0, uintptr(unsafe.Pointer(p)), 3 /*SPIF_UPDATEINIFILE|SPIF_SENDCHANGE*/)
-	if r == 0 {
-		return errR("Windows не дала сменить обои.")
-	}
-	logLine("OK", "Обои установлены: "+path)
-	return okR("Обои установлены: " + filepath.Base(path) + ".")
-}
-
-// Инфо по закреплению в Пуске (Windows 11 блокирует скриптовое закрепление)
-func apiPinInfo() map[string]interface{} {
-	return map[string]interface{}{
-		"blocked": true,
-		"msg":     "Windows 11 хранит закреплённые приложения в закрытом файле start2.bin и не даёт менять их скриптом. Надёжно закрепить Параметры/Проводник/Корзину в Пуск кнопкой нельзя — это ограничение Microsoft. Проще закрепить вручную: правый клик по приложению → «Закрепить на начальном экране».",
-	}
-}
-
 // Создаёт ярлык «Корзина» в меню Пуск (в списке приложений) — открывает папку корзины.
 // Это надёжный способ держать корзину в Пуске, т.к. закрепление-плитку Windows 11 скриптом менять не даёт.
 func pinRecycleToStart() {
@@ -268,7 +229,8 @@ func pinRecycleToStart() {
 	if progData == "" {
 		progData = `C:\ProgramData`
 	}
-	lnk := filepath.Join(progData, `Microsoft\Windows\Start Menu\Programs\Корзина.lnk`)
+	lnk := recycleLnkPath()
+	_ = progData
 	explorer := filepath.Join(os.Getenv("WINDIR"), "explorer.exe")
 	esc := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
 	ps("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('" + esc(lnk) + "');" +

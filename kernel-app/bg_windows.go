@@ -187,7 +187,7 @@ func backgroundTweaks() []Tweak {
 	const svcGrp = "Фоновые службы (по выбору)"
 	return []Tweak{
 		{ID: "teltasks", Group: grp, Name: "Отключить задачи телеметрии в планировщике",
-			Desc: "Отключает фоновые задачи сбора данных — в первую очередь «Оценку совместимости» (CompatTelRunner.exe), которая периодически грузит процессор и диск, иногда прямо во время игры.", Recommended: true,
+			Desc: "Отключает фоновые задачи сбора данных. В первую очередь «Оценку совместимости» (CompatTelRunner.exe), которая периодически грузит процессор и диск, иногда прямо во время игры.", Recommended: true,
 			apply:     func() { tasksSet(telemetryTasks, false) },
 			revert:    func() { tasksSet(telemetryTasks, true) },
 			isApplied: func() bool { return tasksDisabled(telemetryTasks) },
@@ -228,7 +228,7 @@ func backgroundTweaks() []Tweak {
 			isApplied: func() bool { return dwordIs("HKLM", `SOFTWARE\Policies\Microsoft\Dsh`, "AllowNewsAndInterests", 0) },
 		},
 		{ID: "browserbg", Group: grp, Name: "Запретить браузерам работать после закрытия",
-			Desc: "Edge и Chrome по умолчанию остаются в фоне после закрытия окна, а Edge ещё и предзапускается вместе с Windows («ускорение запуска»). Запрещаем — после закрытия браузер действительно закрывается.", Recommended: true,
+			Desc: "Edge и Chrome по умолчанию остаются в фоне после закрытия окна, а Edge ещё и предзапускается вместе с Windows («ускорение запуска»). Запрещаем. После закрытия браузер действительно закрывается.", Recommended: true,
 			apply: func() {
 				regDword("HKLM", `SOFTWARE\Policies\Microsoft\Edge`, "StartupBoostEnabled", 0)
 				regDword("HKLM", `SOFTWARE\Policies\Microsoft\Edge`, "BackgroundModeEnabled", 0)
@@ -242,21 +242,72 @@ func backgroundTweaks() []Tweak {
 			isApplied: func() bool { return dwordIs("HKLM", `SOFTWARE\Policies\Microsoft\Edge`, "BackgroundModeEnabled", 0) },
 		},
 		{ID: "dop2p", Group: grp, Name: "Не раздавать обновления другим компьютерам",
-			Desc: "Windows по умолчанию раздаёт скачанные обновления другим ПК через ваш интернет и диск (оптимизация доставки). Оставляем только обычное скачивание с серверов Microsoft — сеть не занята во время игры.", Recommended: true,
+			Desc: "Windows по умолчанию раздаёт скачанные обновления другим ПК через ваш интернет и диск (оптимизация доставки). Оставляем только обычное скачивание с серверов Microsoft. Сеть не занята во время игры.", Recommended: true,
 			apply:     func() { regDword("HKLM", `SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization`, "DODownloadMode", 0) },
 			revert:    func() { regDel("HKLM", `SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization`, "DODownloadMode") },
 			isApplied: func() bool { return dwordIs("HKLM", `SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization`, "DODownloadMode", 0) },
 		},
 
+		{ID: "bingsearch", Group: grp, Name: "Поиск в Пуске без интернета (Bing)",
+			Desc: "Поиск в Пуске перестаёт отправлять каждый набранный символ в Bing и подгружать веб-результаты. Ищет только программы, файлы и настройки на компьютере, быстрее и без фоновых запросов.", Recommended: true,
+			apply: func() {
+				regDword("HKCU", `Software\Policies\Microsoft\Windows\Explorer`, "DisableSearchBoxSuggestions", 1)
+				regDword("HKCU", `Software\Microsoft\Windows\CurrentVersion\Search`, "BingSearchEnabled", 0)
+			},
+			revert: func() {
+				regDel("HKCU", `Software\Policies\Microsoft\Windows\Explorer`, "DisableSearchBoxSuggestions")
+				regDel("HKCU", `Software\Microsoft\Windows\CurrentVersion\Search`, "BingSearchEnabled")
+			},
+			isApplied: func() bool { return dwordIs("HKCU", `Software\Policies\Microsoft\Windows\Explorer`, "DisableSearchBoxSuggestions", 1) },
+		},
+		{ID: "spotlight", Group: grp, Name: "Без «Windows: интересное» и подсказок на экране блокировки",
+			Desc: "Windows больше не скачивает в фоне картинки, рекламу и подсказки для экрана блокировки и рабочего стола.", Recommended: true,
+			apply: func() {
+				c := `SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager`
+				for _, v := range []string{"RotatingLockScreenEnabled", "RotatingLockScreenOverlayEnabled", "SubscribedContent-338387Enabled", "ContentDeliveryAllowed"} {
+					regDword("HKCU", c, v, 0)
+				}
+				regDword("HKCU", `Software\Policies\Microsoft\Windows\CloudContent`, "DisableWindowsSpotlightFeatures", 1)
+			},
+			revert: func() {
+				c := `SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager`
+				for _, v := range []string{"RotatingLockScreenEnabled", "RotatingLockScreenOverlayEnabled", "SubscribedContent-338387Enabled", "ContentDeliveryAllowed"} {
+					regDword("HKCU", c, v, 1)
+				}
+				regDel("HKCU", `Software\Policies\Microsoft\Windows\CloudContent`, "DisableWindowsSpotlightFeatures")
+			},
+			isApplied: func() bool { return dwordIs("HKCU", `Software\Policies\Microsoft\Windows\CloudContent`, "DisableWindowsSpotlightFeatures", 1) },
+		},
+		{ID: "activity", Group: grp, Name: "Без истории действий и сбора текста и рукописного ввода",
+			Desc: "Windows перестаёт вести журнал ваших действий и собирать набранный текст и рукописный ввод «для улучшения». Минус фоновая запись на диск.", Recommended: true,
+			apply: func() {
+				p := `SOFTWARE\Policies\Microsoft\Windows\System`
+				regDword("HKLM", p, "EnableActivityFeed", 0)
+				regDword("HKLM", p, "PublishUserActivities", 0)
+				regDword("HKLM", p, "UploadUserActivities", 0)
+				regDword("HKLM", `SOFTWARE\Policies\Microsoft\InputPersonalization`, "RestrictImplicitTextCollection", 1)
+				regDword("HKLM", `SOFTWARE\Policies\Microsoft\InputPersonalization`, "RestrictImplicitInkCollection", 1)
+			},
+			revert: func() {
+				p := `SOFTWARE\Policies\Microsoft\Windows\System`
+				regDel("HKLM", p, "EnableActivityFeed")
+				regDel("HKLM", p, "PublishUserActivities")
+				regDel("HKLM", p, "UploadUserActivities")
+				regDel("HKLM", `SOFTWARE\Policies\Microsoft\InputPersonalization`, "RestrictImplicitTextCollection")
+				regDel("HKLM", `SOFTWARE\Policies\Microsoft\InputPersonalization`, "RestrictImplicitInkCollection")
+			},
+			isApplied: func() bool { return dwordIs("HKLM", `SOFTWARE\Policies\Microsoft\Windows\System`, "EnableActivityFeed", 0) },
+		},
+
 		// ---- По выбору: полезно не всем, поэтому по умолчанию выключено ----
-		{ID: "svcupdaters", Group: svcGrp, Name: "Службы-обновлялки сторонних программ — только по требованию",
+		{ID: "svcupdaters", Group: svcGrp, Name: "Службы-обновлялки сторонних программ только по требованию", Recommended: true,
 			Desc: "Google, Яндекс, Brave, Mozilla, Adobe, Gigabyte держат свои службы обновления запущенными постоянно. Переводим их в режим «вручную»: не висят в фоне, но программы по-прежнему обновляются при запуске.",
 			apply:     func() { svcDisable(svcThirdParty, 3) },
 			revert:    func() { svcRestore(svcThirdParty) },
 			isApplied: func() bool { return svcAllAtLeast(svcThirdParty, 3) },
 		},
-		{ID: "svcremote", Group: svcGrp, Name: "Отключить удалённый рабочий стол",
-			Desc: "Службы удалённого доступа к этому ПК (RDP) и удалённого реестра. Если вы не подключаетесь к компьютеру по сети — это лишние процессы и лишняя дыра в защите.",
+		{ID: "svcremote", Group: svcGrp, Name: "Отключить удалённый рабочий стол", Recommended: true,
+			Desc: "Службы удалённого доступа к этому ПК (RDP) и удалённого реестра. Если вы не подключаетесь к компьютеру по сети, это лишние процессы и лишняя дыра в защите.",
 			apply:     func() { svcDisable(svcRemote, 4) },
 			revert:    func() { svcRestore(svcRemote) },
 			isApplied: func() bool { return svcAllAtLeast(svcRemote, 4) },
@@ -274,7 +325,7 @@ func backgroundTweaks() []Tweak {
 			isApplied: func() bool { return svcAllAtLeast(svcXbox, 4) },
 		},
 		{ID: "svcprint", Group: svcGrp, Name: "Отключить печать и факс",
-			Desc: "Диспетчер печати постоянно висит в фоне. Если принтера нет — смело отключайте. Появится принтер — откатите этот пункт.",
+			Desc: "Диспетчер печати постоянно висит в фоне. Если принтера нет, смело отключайте. Появится принтер, откатите этот пункт.",
 			apply:     func() { svcDisable(svcPrint, 4) },
 			revert:    func() { svcRestore(svcPrint) },
 			isApplied: func() bool { return svcAllAtLeast(svcPrint, 4) },

@@ -302,7 +302,7 @@ func apiInstall(id string) Result {
 	name := a["name"].(string)
 	if exe := appExe(id); exe != "" {
 		desktopShortcut(name, exe)
-		return okR(name + " уже установлен в " + filepath.Dir(exe) + ". Ярлык — на рабочем столе")
+		return okR(name + " уже установлен в " + filepath.Dir(exe) + ". Ярлык на рабочем столе")
 	}
 	path, err := fetchInstaller(id)
 
@@ -319,11 +319,11 @@ func apiInstall(id string) Result {
 		exe := findExe(ravenDir(), "raven")
 		if exe == "" {
 			run("explorer.exe", ravenDir())
-			return errR(name + ": распакован в «KERNEL Программы\\Raven», но exe не найден — открыл папку")
+			return errR(name + ": распакован в «KERNEL Программы\\Raven», но exe не найден. Открыл папку")
 		}
 		desktopShortcut(name, exe)
 		run("explorer.exe", exe)
-		return okR(name + " распакован в «KERNEL Программы\\Raven» на рабочем столе и запущен. Ярлык — на рабочем столе")
+		return okR(name + " распакован в «KERNEL Программы\\Raven» на рабочем столе и запущен. Ярлык на рабочем столе")
 	}
 
 	if err != nil {
@@ -340,11 +340,11 @@ func apiInstall(id string) Result {
 	for i := 0; i < 20; i++ {
 		if exe := appExe(id); exe != "" {
 			desktopShortcut(name, exe)
-			return okR(name + " установлен в " + filepath.Dir(exe) + ". Ярлык — на рабочем столе")
+			return okR(name + " установлен в " + filepath.Dir(exe) + ". Ярлык на рабочем столе")
 		}
 		time.Sleep(1500 * time.Millisecond)
 	}
-	return errR(name + ": установка не подтвердилась. Установщик лежит в «KERNEL Программы» на рабочем столе — можно запустить вручную")
+	return errR(name + ": установка не подтвердилась. Установщик лежит в «KERNEL Программы» на рабочем столе. Можно запустить вручную")
 }
 
 func apiDownloadAll() Result {
@@ -359,7 +359,7 @@ func apiDownloadAll() Result {
 	if len(failed) > 0 {
 		return errR(fmt.Sprintf("Скачано %d, не удалось: %s", got, strings.Join(failed, ", ")))
 	}
-	return okR(fmt.Sprintf("Все установщики (%d) сохранены в папку «KERNEL Программы» на рабочем столе — теперь ставятся без интернета", got))
+	return okR(fmt.Sprintf("Все установщики (%d) сохранены в папку «KERNEL Программы» на рабочем столе. Теперь ставятся без интернета", got))
 }
 
 /* ================= Edge / Store / WebView2 ================= */
@@ -388,7 +388,7 @@ func storeInstalled() bool {
 }
 
 func apiEdgeStatus() map[string]bool {
-	return map[string]bool{"edge": edgeInstalled(), "store": storeInstalled(), "webview": webviewInstalled()}
+	return map[string]bool{"edge": edgeInstalled(), "store": storeInstalled(), "webview": webviewInstalled(), "onedrive": oneDriveInstalled()}
 }
 
 func uninstallChromium(folder, flag string) {
@@ -418,6 +418,8 @@ Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -like '*Window
 			return errR("Microsoft Store: Windows не дала удалить пакет")
 		}
 		return okR("Microsoft Store удалён")
+	case "onedrive":
+		return removeOneDrive()
 	case "edge":
 		if !edgeInstalled() {
 			return okR("Microsoft Edge уже удалён")
@@ -464,7 +466,7 @@ Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -like "*$n*"} 
 		exec.Command("explorer.exe").Start()
 	}
 	if len(failed) > 0 {
-		return Result{removed > 0, fmt.Sprintf("Удалено %d, не удалось %d — подробности в Журнале", removed, len(failed))}
+		return Result{removed > 0, fmt.Sprintf("Удалено %d, не удалось %d. Подробности в Журнале", removed, len(failed))}
 	}
 	return Result{true, fmt.Sprintf("Удалено приложений: %d", removed)}
 }
@@ -572,7 +574,7 @@ Get-AppxProvisionedPackage -Online | Where-Object {$_.PackageName -like '*Micros
 		reg("add", ifeo, "/v", "Debugger", "/t", "REG_SZ", "/d", "%windir%\\System32\\systray.exe", "/f")
 		logLine("OK", "Запуск Edge заблокирован (IFEO). Отменить: удалить ключ msedge.exe в Image File Execution Options")
 		logLine("WARN", "Edge: файлы ещё на месте — даже в ЕС-режиме сборка блокирует удаление")
-		return Result{false, "Edge нейтрализован: он больше не запускается, автообновление и ярлыки убраны. Но файлы ваша сборка Windows удалять запрещает даже в ЕС-режиме. Стереть их силой можно только отключив защиту целостности Windows — это ломает обновления, и KERNEL такого не делает."}
+		return Result{false, "Edge нейтрализован: он больше не запускается, автообновление и ярлыки убраны. Но файлы ваша сборка Windows удалять запрещает даже в ЕС-режиме. Стереть их силой можно только отключив защиту целостности Windows. Это ломает обновления, и KERNEL такого не делает."}
 	}
 	logLine("OK", "Microsoft Edge полностью удалён")
 	return okR("Microsoft Edge полностью удалён. Автообновление отключено, повторная установка через Windows Update заблокирована.")
