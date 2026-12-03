@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
+  "version": "1.8.1",
   "url": "https://github.com/singlentity/kernel/releases/latest",
-  "notes": "Автозагрузка, удаление OneDrive, пустой Пуск и новый дизайн"
+  "notes": "KERNEL стал быстрее и в два раза легче"
 }
