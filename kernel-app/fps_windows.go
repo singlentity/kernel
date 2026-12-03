@@ -1,12 +1,12 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -82,14 +82,6 @@ type hwInfo struct {
 	Gpu []hwGpu
 }
 
-func readHw() hwInfo {
-	out := psLine(`$r=@(Get-CimInstance Win32_PhysicalMemory | Select-Object Speed,ConfiguredClockSpeed,SMBIOSMemoryType,PartNumber)
-$g=@(Get-CimInstance Win32_VideoController | Where-Object { $_.PNPDeviceID -like 'PCI*' } | ForEach-Object { [pscustomobject]@{Name=$_.Name;PNPDeviceID=$_.PNPDeviceID;DriverDate=$(if($_.DriverDate){$_.DriverDate.ToString('yyyy-MM-dd')}else{''})} })
-[pscustomobject]@{Ram=$r;Gpu=$g} | ConvertTo-Json -Compress -Depth 4`)
-	var h hwInfo
-	json.Unmarshal([]byte(out), &h)
-	return h
-}
 
 func isDiscrete(name string) bool {
 	n := strings.ToLower(name)
@@ -229,7 +221,24 @@ type screen struct {
 	bestMode        devMode
 }
 
+var (
+	scrMu   sync.Mutex
+	scrVal  []screen
+	scrTime time.Time
+)
+
+// Список экранов нужен двум проверкам подряд — читаем один раз в секунду
 func screens() []screen {
+	scrMu.Lock()
+	defer scrMu.Unlock()
+	if time.Since(scrTime) < time.Second {
+		return scrVal
+	}
+	scrVal, scrTime = screensRead(), time.Now()
+	return scrVal
+}
+
+func screensRead() []screen {
 	var res []screen
 	for i := uint32(0); ; i++ {
 		var d displayDevice
@@ -328,6 +337,9 @@ func applyMaxRefresh() Result {
 		dm := s.bestMode
 		dm.Fields = 0x80000 | 0x100000 | 0x400000 // ширина, высота, частота
 		r, _, _ := pChangeDisplaySet.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&dm)), 0, 1 /*CDS_UPDATEREGISTRY*/, 0)
+		scrMu.Lock()
+		scrTime = time.Time{}
+		scrMu.Unlock()
 		if r == 0 {
 			changed++
 			logLine("OK", fmt.Sprintf("Экран %s: %d → %d Гц", s.dev, s.cur, s.best))
@@ -344,7 +356,7 @@ func applyMaxRefresh() Result {
 /* ---------- 4. VBS ---------- */
 func checkVbs() FpsCheck {
 	c := FpsCheck{ID: "vbs", Title: "Виртуализация безопасности (VBS)"}
-	st := apiVbsStatus()
+	st := vbsStatusCached()
 	switch st["status"] {
 	case 2:
 		c.Status, c.Value = "warn", "работает"
@@ -396,7 +408,26 @@ var (
 	pSetOverlay = powrprof.NewProc("PowerSetActiveOverlayScheme")
 )
 
+// Режим питания читается системой ~50 мс, поэтому держим ответ 10 секунд
+var (
+	ovMu   sync.Mutex
+	ovVal  string
+	ovOk   bool
+	ovTime time.Time
+)
+
 func overlayScheme() (string, bool) {
+	ovMu.Lock()
+	defer ovMu.Unlock()
+	if time.Since(ovTime) < 10*time.Second {
+		return ovVal, ovOk
+	}
+	ovVal, ovOk = overlaySchemeRead()
+	ovTime = time.Now()
+	return ovVal, ovOk
+}
+
+func overlaySchemeRead() (string, bool) {
 	if pGetOverlay.Find() != nil {
 		return "", false
 	}
@@ -416,6 +447,9 @@ func setOverlay(guid string) bool {
 		return false
 	}
 	r, _, _ := pSetOverlay.Call(uintptr(unsafe.Pointer(&g)))
+	ovMu.Lock()
+	ovTime = time.Time{} // перечитать после смены
+	ovMu.Unlock()
 	return r == 0
 }
 

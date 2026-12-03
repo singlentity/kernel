@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/http"
 	"strconv"
 	"strings"
 )
@@ -10,7 +9,7 @@ import (
 /* ===== Проверка обновлений ===== */
 
 // Текущая версия этой сборки. Поднимай при каждом релизе.
-const AppVersion = "1.8.0"
+const AppVersion = "1.8.1"
 
 // Адрес манифеста с информацией о последней версии (простой JSON).
 // ЗАМЕНИ на свой: GitHub raw, Gist raw или любой публичный URL, отдающий JSON вида:
@@ -29,21 +28,12 @@ func apiAppVersion() string { return AppVersion }
 // Возвращает инфо об обновлении. При любой ошибке — available:false (пользователя не беспокоим).
 func apiCheckUpdate() map[string]interface{} {
 	none := map[string]interface{}{"available": false, "current": AppVersion}
-	req, err := http.NewRequest("GET", UpdateManifestURL, nil)
-	if err != nil {
-		return none
-	}
-	req.Header.Set("User-Agent", "KERNEL/"+AppVersion)
-	resp, err := httpc.Do(req)
-	if err != nil {
-		return none
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	code, body, err := httpGet(UpdateManifestURL, "KERNEL/"+AppVersion)
+	if err != nil || code != 200 {
 		return none
 	}
 	var m updateManifest
-	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil || m.Version == "" {
+	if err := json.Unmarshal(body, &m); err != nil || m.Version == "" {
 		return none
 	}
 	if compareVersions(m.Version, AppVersion) <= 0 {

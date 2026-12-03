@@ -3,10 +3,6 @@ package main
 import (
 	"syscall"
 	"embed"
-	"fmt"
-	"io/fs"
-	"net"
-	"net/http"
 	"strings"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -15,35 +11,11 @@ import (
 //go:embed ui/app.html ui/app.js assets/wallpaper.png
 var assets embed.FS
 
-func startServer() string {
-	mux := http.NewServeMux()
-	read := func(p string) []byte { b, _ := assets.ReadFile(p); return b }
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/")
-		switch {
-		case path == "" || path == "index.html":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(read("ui/app.html"))
-		case path == "app.js":
-			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-			w.Write(read("ui/app.js"))
-		case strings.HasPrefix(path, "fonts/"):
-			if b, err := fs.ReadFile(assets, path); err == nil {
-				w.Header().Set("Content-Type", "font/otf")
-				w.Write(b)
-			} else {
-				http.NotFound(w, r)
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		panic(err)
-	}
-	go http.Serve(ln, mux)
-	return fmt.Sprintf("http://%s/", ln.Addr().String())
+// Интерфейс целиком (HTML + встроенный JS) — отдаётся окну напрямую, без локального веб-сервера
+func uiPage() string {
+	html, _ := assets.ReadFile("ui/app.html")
+	js, _ := assets.ReadFile("ui/app.js")
+	return strings.Replace(string(html), `<script src="app.js"></script>`, "<script>"+string(js)+"</script>", 1)
 }
 
 func main() {
@@ -60,9 +32,8 @@ func main() {
 	}
 
 	// Прогреваем «тяжёлые» данные в фоне, пока создаётся окно — вкладки откроются мгновенно
-	go func() { defer func() { recover() }(); apiSysInfo(); refreshInstalled() }()
+	warmup()
 
-	url := startServer()
 	winW, winH := windowSize()
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -123,7 +94,7 @@ func main() {
 	bind("freshApply", apiFreshApply)
 	bind("procCount", apiProcCount)
 
-	w.Navigate(url)
+	w.SetHtml(uiPage())
 	w.Run()
 }
 

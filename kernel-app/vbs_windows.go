@@ -108,7 +108,9 @@ func vbsTweakApplied() bool {
 }
 
 // Текущее состояние VBS через WMI Win32_DeviceGuard
-func apiVbsStatus() map[string]interface{} {
+func apiVbsStatus() map[string]interface{} { return vbsStatusCached() }
+
+func vbsStatusRead() map[string]interface{} {
 	out := psLine(`try{(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction Stop).VirtualizationBasedSecurityStatus}catch{'-'}`)
 	st := -1
 	switch strings.TrimSpace(out) {

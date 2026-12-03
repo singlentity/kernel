@@ -72,6 +72,7 @@ func svcDisable(names []string, mode int) {
 	svcMu.Lock()
 	defer svcMu.Unlock()
 	b := svcLoadBackup()
+	var stop []string
 	for _, s := range svcExpand(names) {
 		cur, ok := regReadDword("HKLM", servicesPath+`\`+s, "Start")
 		if !ok || int(cur) >= mode {
@@ -81,13 +82,12 @@ func svcDisable(names []string, mode int) {
 			b[s] = int(cur)
 		}
 		regDword("HKLM", servicesPath+`\`+s, "Start", mode)
-		run("sc.exe", "stop", s)
-		for _, inst := range svcInstances(s) {
-			run("sc.exe", "stop", inst)
-		}
+		stop = append(stop, s)
+		stop = append(stop, svcInstances(s)...)
 		logLine("OK", "Служба "+s+" → "+map[int]string{3: "вручную", 4: "отключена"}[mode])
 	}
 	svcSaveBackup(b)
+	svcStop(stop...) // все разом, без sc.exe
 }
 
 func svcRestore(names []string) {
@@ -101,7 +101,7 @@ func svcRestore(names []string) {
 		}
 		regDword("HKLM", servicesPath+`\`+s, "Start", orig)
 		if orig == 2 {
-			run("sc.exe", "start", s)
+			svcStart(s)
 		}
 		delete(b, s)
 	}
@@ -124,21 +124,29 @@ func tasksSet(tasks []string, enable bool) {
 	if enable {
 		flag = "/enable"
 	}
+	var jobs []func()
 	for _, t := range tasks {
-		if _, err := run("schtasks.exe", "/change", "/tn", t, flag); err == nil {
-			logLine("OK", "Задача "+t+map[bool]string{true: " включена", false: " отключена"}[enable])
+		t := t
+		if _, ok := taskXML(t); !ok {
+			continue // такой задачи нет в этой версии Windows
 		}
+		jobs = append(jobs, func() {
+			if _, err := run("schtasks.exe", "/change", "/tn", t, flag); err == nil {
+				logLine("OK", "Задача "+t+map[bool]string{true: " включена", false: " отключена"}[enable])
+			}
+		})
 	}
+	parallel(jobs)
 }
 
 // Проверяем по первой существующей задаче (XML не зависит от языка Windows)
 func tasksDisabled(tasks []string) bool {
 	for _, t := range tasks {
-		out, err := run("schtasks.exe", "/query", "/tn", t, "/xml")
-		if err != nil {
+		x, ok := taskXML(t)
+		if !ok {
 			continue
 		}
-		return strings.Contains(out, "<Enabled>false</Enabled>")
+		return strings.Contains(x, "<Enabled>false</Enabled>")
 	}
 	return true
 }

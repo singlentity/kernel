@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os/exec"
 	"os"
 	"path/filepath"
@@ -48,7 +47,7 @@ var sources = map[string]source{
 	"yandex":     {URL: "https://browser.yandex.ru/download?os=win&full=1", File: "yandex-setup.exe", Args: []string{"--silent", "--do-not-launch-browser"}},
 }
 
-var httpc = &http.Client{Timeout: 15 * time.Minute}
+const githubAPI = "application/vnd.github+json"
 
 // Ищем самую свежую версию файла в релизах GitHub (2 способа, без зависимости от одного API)
 func githubAsset(repo, pattern string) (string, error) {
@@ -61,72 +60,52 @@ func githubAsset(repo, pattern string) (string, error) {
 		} `json:"assets"`
 	}
 	// 0) API: стабильный «latest»
-	if req0, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases/latest", nil); req0 != nil {
-		req0.Header.Set("User-Agent", "KERNEL")
-		req0.Header.Set("Accept", "application/vnd.github+json")
-		if resp0, err := httpc.Do(req0); err == nil {
-			var r relT
-			if resp0.StatusCode == 200 && json.NewDecoder(resp0.Body).Decode(&r) == nil {
-				for _, as := range r.Assets {
-					if re.MatchString(as.Name) {
-						resp0.Body.Close()
-						return as.URL, nil
-					}
+	if code, body, err := httpGet("https://api.github.com/repos/"+repo+"/releases/latest", "KERNEL", "Accept: "+githubAPI); err == nil && code == 200 {
+		var r relT
+		if json.Unmarshal(body, &r) == nil {
+			for _, as := range r.Assets {
+				if re.MatchString(as.Name) {
+					return as.URL, nil
 				}
 			}
-			resp0.Body.Close()
 		}
 	}
 	// 1) API: список релизов, берём самый свежий с подходящим файлом (в т.ч. pre-release)
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/"+repo+"/releases?per_page=15", nil)
-	req.Header.Set("User-Agent", "KERNEL")
-	req.Header.Set("Accept", "application/vnd.github+json")
 	apiErr := ""
-	if resp, err := httpc.Do(req); err != nil {
+	if code, body, err := httpGet("https://api.github.com/repos/"+repo+"/releases?per_page=15", "KERNEL", "Accept: "+githubAPI); err != nil {
 		apiErr = err.Error()
 	} else {
 		var rels []relT
-		if resp.StatusCode == 200 && json.NewDecoder(resp.Body).Decode(&rels) == nil {
+		if code == 200 && json.Unmarshal(body, &rels) == nil {
 			for _, r := range rels {
 				if r.Draft {
 					continue
 				}
 				for _, as := range r.Assets {
 					if re.MatchString(as.Name) {
-						resp.Body.Close()
 						return as.URL, nil
 					}
 				}
 			}
 		}
-		apiErr = fmt.Sprintf("API ответил %d", resp.StatusCode)
-		resp.Body.Close()
+		apiErr = fmt.Sprintf("API ответил %d", code)
 	}
 	logLine("WARN", repo+": "+apiErr+", ищу через страницу релиза")
 
 	// 2) Без API: /releases/latest -> тег -> список файлов релиза
-	noRedirect := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req2, _ := http.NewRequest("GET", "https://github.com/"+repo+"/releases/latest", nil)
-	req2.Header.Set("User-Agent", "Mozilla/5.0 KERNEL")
-	resp2, err := noRedirect.Do(req2)
+	loc, err := httpLocation("https://github.com/"+repo+"/releases/latest", "Mozilla/5.0 KERNEL")
 	if err != nil {
 		return "", fmt.Errorf("GitHub недоступен: %v", err)
 	}
-	loc := resp2.Header.Get("Location")
-	resp2.Body.Close()
 	i := strings.LastIndex(loc, "/tag/")
 	if i < 0 {
 		return "", fmt.Errorf("не удалось узнать последнюю версию %s", repo)
 	}
 	tag := loc[i+5:]
-	req3, _ := http.NewRequest("GET", "https://github.com/"+repo+"/releases/expanded_assets/"+tag, nil)
-	req3.Header.Set("User-Agent", "Mozilla/5.0 KERNEL")
-	resp3, err := httpc.Do(req3)
+	_, body, err := httpGet("https://github.com/"+repo+"/releases/expanded_assets/"+tag, "Mozilla/5.0 KERNEL")
 	if err != nil {
 		return "", fmt.Errorf("GitHub недоступен: %v", err)
 	}
-	body, _ := io.ReadAll(resp3.Body)
-	resp3.Body.Close()
 	hrefs := regexp.MustCompile(`href="(/[^"]+/releases/download/[^"]+)"`).FindAllStringSubmatch(string(body), -1)
 	for _, h := range hrefs {
 		name := h[1][strings.LastIndex(h[1], "/")+1:]
@@ -137,37 +116,14 @@ func githubAsset(repo, pattern string) (string, error) {
 	return "", fmt.Errorf("в релизе %s нет подходящего файла", tag)
 }
 
-func download(url, dst string) error {
-	req, _ := http.NewRequest("GET", url, nil)
-	req.Header.Set("User-Agent", "Mozilla/5.0 KERNEL")
-	resp, err := httpc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("сервер ответил %d", resp.StatusCode)
-	}
-	tmp := dst + ".part"
-	f, err := os.Create(tmp)
-	if err != nil {
-		return err
-	}
-	n, err := io.Copy(f, resp.Body)
-	f.Close()
-	if err != nil || n < 100*1024 {
-		os.Remove(tmp)
-		return fmt.Errorf("загрузка прервана")
-	}
-	return os.Rename(tmp, dst)
-}
+func download(url, dst string) error { return httpDownload(url, dst, "Mozilla/5.0 KERNEL") }
 
 var desktopCache string
 
 // Рабочий стол пользователя (учитывает перенос в OneDrive и русское имя папки)
 func desktopDir() string {
 	if desktopCache == "" {
-		desktopCache = psLine(`[Environment]::GetFolderPath('Desktop')`)
+		desktopCache = desktopKnownFolder()
 		if desktopCache == "" {
 			desktopCache = filepath.Join(os.Getenv("USERPROFILE"), "Desktop")
 		}
@@ -383,9 +339,7 @@ func webviewInstalled() bool {
 	}
 	return false
 }
-func storeInstalled() bool {
-	return psLine(`(Get-AppxPackage -AllUsers Microsoft.WindowsStore -ErrorAction SilentlyContinue | Measure-Object).Count`) != "0"
-}
+func storeInstalled() bool { return isInstalled("microsoft.windowsstore") }
 
 func apiEdgeStatus() map[string]bool {
 	return map[string]bool{"edge": edgeInstalled(), "store": storeInstalled(), "webview": webviewInstalled(), "onedrive": oneDriveInstalled()}
@@ -414,6 +368,7 @@ func apiRemoveComp(kind string) Result {
 		ps(`Get-AppxPackage -AllUsers *WindowsStore* | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
 Get-AppxPackage -AllUsers *StorePurchaseApp* | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
 Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -like '*WindowsStore*'} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue`)
+		refreshInstalled()
 		if storeInstalled() {
 			return errR("Microsoft Store: Windows не дала удалить пакет")
 		}
@@ -434,6 +389,7 @@ func apiRemoveUwp(ids []string) Result {
 	logLine("INFO", fmt.Sprintf("=== Удаление приложений (%d) ===", len(ids)))
 	removed, failed := 0, []string{}
 	needExplorer := false
+	var appx []string
 	for _, pkg := range ids {
 		// Спец-пункты (не Appx) — через реестр
 		if strings.HasPrefix(pkg, "__") {
@@ -446,21 +402,42 @@ func apiRemoveUwp(ids []string) Result {
 			}
 			continue
 		}
-		p := strings.ReplaceAll(pkg, "'", "")
-		ps(fmt.Sprintf(`$n='%s'
-Get-AppxPackage -AllUsers -Name "*$n*" | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
-Get-AppxPackage -Name "*$n*" | Remove-AppxPackage -ErrorAction SilentlyContinue
-Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -like "*$n*"} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue`, p))
-		left := psLine(fmt.Sprintf(`(Get-AppxPackage -AllUsers -Name "*%s*" | Measure-Object).Count`, p))
-		if left == "0" {
-			removed++
-			logLine("OK", "Удалено: "+pkg)
-		} else {
-			failed = append(failed, pkg)
-			logLine("ERR", "Не удалось удалить: "+pkg+" (защищён системой)")
+		appx = append(appx, pkg)
+	}
+	if len(appx) > 0 {
+		// один запуск PowerShell на весь список: раньше было по два на каждое приложение
+		// и каждый раз заново опрашивались все системные пакеты (минута на 30 приложений)
+		var names []string
+		for _, p := range appx {
+			names = append(names, "'"+strings.ReplaceAll(p, "'", "")+"'")
+		}
+		out := psLine(`$names=@(` + strings.Join(names, ",") + `)
+$prov=Get-AppxProvisionedPackage -Online
+$all=Get-AppxPackage -AllUsers
+foreach($n in $names){
+  $all | Where-Object { $_.Name -like "*$n*" } | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
+  Get-AppxPackage -Name "*$n*" | Remove-AppxPackage -ErrorAction SilentlyContinue
+  $prov | Where-Object { $_.DisplayName -like "*$n*" } | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null
+}
+$left=Get-AppxPackage -AllUsers
+($names | Where-Object { $n=$_; $left | Where-Object { $_.Name -like "*$n*" } }) -join '|'`)
+		left := map[string]bool{}
+		for _, n := range strings.Split(out, "|") {
+			if n = strings.TrimSpace(n); n != "" {
+				left[n] = true
+			}
+		}
+		for _, p := range appx {
+			if left[strings.ReplaceAll(p, "'", "")] {
+				failed = append(failed, p)
+				logLine("ERR", "Не удалось удалить: "+p+" (защищён системой)")
+			} else {
+				removed++
+				logLine("OK", "Удалено: "+p)
+			}
 		}
 	}
-	installedPkgs = nil
+	go refreshInstalled()
 	if needExplorer {
 		run("taskkill", "/f", "/im", "explorer.exe")
 		exec.Command("explorer.exe").Start()

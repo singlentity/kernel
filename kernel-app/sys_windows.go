@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -63,55 +62,41 @@ func psLine(script string) string {
 	o, _ := ps(script)
 	return strings.TrimSpace(o)
 }
-func reg(args ...string) error {
-	_, err := run("reg.exe", args...)
-	return err
-}
+
 
 /* ============ Главная: сведения о системе ============ */
-var sysInfoCache map[string]string // железо/ОС не меняются — кэшируем после первого запроса
+var (
+	sysInfoOnce sync.Once
+	sysInfoData map[string]interface{}
+)
 
+// Сведения о ПК: реестр, SMBIOS и WinAPI вместо PowerShell (было ~1,7 с, стало миллисекунды).
+// Железо не меняется, пока KERNEL открыт, поэтому читаем один раз.
 func apiSysInfo() map[string]interface{} {
-	if sysInfoCache != nil {
-		return map[string]interface{}{
-			"score": computeScore(), // оценка пересчитывается всегда (быстро, нативно)
-			"cpu":   sysInfoCache["cpu"], "gpu": sysInfoCache["gpu"],
-			"ram": sysInfoCache["ram"], "os": sysInfoCache["os"], "build": sysInfoCache["build"],
+	sysInfoOnce.Do(func() {
+		cpu, _ := regReadString("HKLM", `HARDWARE\DESCRIPTION\System\CentralProcessor\0`, "ProcessorNameString")
+		cpu = strings.Join(strings.Fields(cpu), " ")
+		if cpu == "" {
+			cpu = "не удалось определить"
 		}
-	}
-	type raw struct {
-		CPU, GPU, OS, Build string
-		RAM                 float64
-	}
-	out := psLine(`
-$ci=Get-CimInstance Win32_Processor | Select-Object -First 1
-# Все реальные видеокарты (встроенная + дискретная), без виртуальных адаптеров
-$gpus=Get-CimInstance Win32_VideoController |
-  Where-Object { $_.Name -and $_.PNPDeviceID -like 'PCI*' -and $_.Name -notmatch 'Basic|Remote|Virtual|Parsec|Mirror|DameWare|Meta' } |
-  Select-Object -ExpandProperty Name -Unique
-if(-not $gpus){ $gpus=(Get-CimInstance Win32_VideoController | Select-Object -First 1).Name }
-$gpu=($gpus -join ' + ')
-$os=Get-CimInstance Win32_OperatingSystem
-# Реально установленная память (planки), а не доступная системе
-$cap=(Get-CimInstance Win32_PhysicalMemory | Measure-Object -Property Capacity -Sum).Sum
-if(-not $cap){ $cap=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory }
-$ram=[math]::Round($cap/1GB)
-$b=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion
-$caption=$os.Caption -replace 'Microsoft ','' -replace 'Майкрософт ',''
-[pscustomobject]@{CPU=$ci.Name.Trim();GPU=$gpu;OS=$caption.Trim();Build=$b;RAM=$ram} | ConvertTo-Json -Compress`)
-	var r raw
-	json.Unmarshal([]byte(out), &r)
-	if r.CPU == "" {
-		r.CPU = "—"
-	}
-	sysInfoCache = map[string]string{
-		"cpu": r.CPU, "gpu": r.GPU, "ram": fmt.Sprintf("%.0f ГБ", r.RAM), "os": r.OS, "build": r.Build,
-	}
-	return map[string]interface{}{
-		"score": computeScore(), "cpu": r.CPU, "gpu": r.GPU,
-		"ram": fmt.Sprintf("%.0f ГБ", r.RAM), "os": r.OS, "build": r.Build,
-	}
+		var gpus []string
+		for _, g := range readHw().Gpu {
+			n := strings.ToLower(g.Name)
+			if strings.Contains(n, "basic") || strings.Contains(n, "remote") || strings.Contains(n, "virtual") || strings.Contains(n, "parsec") || strings.Contains(n, "mirror") {
+				continue
+			}
+			gpus = append(gpus, g.Name)
+		}
+		osName, build := windowsName()
+		ram := "не удалось определить"
+		if gb := installedRamGB(); gb > 0 {
+			ram = fmt.Sprintf("%d ГБ", gb)
+		}
+		sysInfoData = map[string]interface{}{"cpu": cpu, "gpu": strings.Join(gpus, " + "), "ram": ram, "os": osName, "build": build}
+	})
+	return sysInfoData
 }
+
 // Оценка «состояния»: сколько рекомендуемых твиков ещё НЕ применено
 func computeScore() int {
 	ensureTweaks()
@@ -524,12 +509,15 @@ func apiApplyTweaks(ids []string) Result {
 	ensureTweaks()
 	rpErr := createRestorePoint()
 	var list []*Tweak
+	var jobs []func()
 	for _, id := range ids {
 		if t := findTweak(id); t != nil {
-			safe(t.Name, t.apply)
+			t := t
 			list = append(list, t)
+			jobs = append(jobs, func() { safe(t.Name, t.apply) })
 		}
 	}
+	parallel(jobs)
 	return Result{true, "Настройки применены и сохранятся навсегда." + failedNote(list) + restoreNote(rpErr)}
 }
 func apiApplyAll() Result {
@@ -537,12 +525,15 @@ func apiApplyAll() Result {
 	logLine("INFO", "=== Автонастройка: старт ===")
 	rpErr := createRestorePoint()
 	var list []*Tweak
+	var jobs []func()
 	for i := range tweakDefs {
 		if tweakDefs[i].Recommended {
-			safe(tweakDefs[i].Name, tweakDefs[i].apply)
-			list = append(list, &tweakDefs[i])
+			t := &tweakDefs[i]
+			list = append(list, t)
+			jobs = append(jobs, func() { safe(t.Name, t.apply) })
 		}
 	}
+	parallel(jobs)
 	safe("Очистка временных файлов", func() { cleanTemp() })
 	logLine("OK", "=== Автонастройка завершена ===")
 	return Result{true, "Система настроена. Все изменения постоянные и записаны в Журнал." + failedNote(list) + restoreNote(rpErr)}
@@ -797,16 +788,21 @@ var uwpCatalog = []struct {
 var installedPkgs map[string]bool
 
 func refreshInstalled() {
-	installedPkgs = map[string]bool{}
+	m := map[string]bool{}
 	out := psLine(`(Get-AppxPackage | Select-Object -ExpandProperty Name) -join "|"`)
 	for _, n := range strings.Split(out, "|") {
-		installedPkgs[strings.ToLower(strings.TrimSpace(n))] = true
+		m[strings.ToLower(strings.TrimSpace(n))] = true
 	}
+	pkgMu.Lock()
+	installedPkgs, pkgTime = m, time.Now()
+	pkgMu.Unlock()
 }
 func isInstalled(pkg string) bool {
-	if installedPkgs == nil {
+	if !pkgsFresh() {
 		refreshInstalled()
 	}
+	pkgMu.Lock()
+	defer pkgMu.Unlock()
 	key := strings.ToLower(pkg)
 	for name := range installedPkgs {
 		if strings.Contains(name, key) {
@@ -827,7 +823,9 @@ func specialPresent(id string) bool {
 	return false
 }
 func apiUwpList() []map[string]interface{} {
-	refreshInstalled()
+	if !pkgsFresh() { // обычно уже прогрет при запуске KERNEL
+		refreshInstalled()
+	}
 	res := []map[string]interface{}{}
 	for _, a := range uwpCatalog {
 		inst := false

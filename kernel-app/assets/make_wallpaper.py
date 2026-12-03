@@ -95,7 +95,7 @@ total = x - track
 bb2 = dr.textbbox((0, 0), 'T', font=f2)
 sx = right - total
 for ch, cx in zip(lab, xs):
-    dr.text((sx + cx, 530 * S - bb2[1]), ch, font=f2, fill=(128, 128, 134))
+    dr.text((sx + cx, 530 * S - bb2[1]), ch, font=f2, fill=(130, 130, 130))
 
-img.save(OUT, optimize=True)
+img.convert('L').save(OUT, optimize=True)  # картинка чёрно-белая: оттенки серого вдвое легче RGB
 print(OUT, img.size)
